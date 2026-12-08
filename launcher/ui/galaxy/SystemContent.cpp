@@ -176,6 +176,8 @@ CelestialBody fromResource(const Resource& res, CelestialBody::Kind kind, Resour
         body.hasMetadata = true;
         body.provider = ModPlatform::ProviderCapabilities::readableName(meta->provider);
         body.projectUrl = projectUrl(res);
+        body.projectId = meta->projectId.toString();
+        body.source = static_cast<int>(meta->provider);
         body.version = meta->versionNumber;
         if (meta->provider == ModPlatform::ResourceProvider::MODRINTH) {
             body.modrinthId = meta->projectId.toString();
@@ -198,6 +200,8 @@ CelestialBody fromResource(const Resource& res, CelestialBody::Kind kind, Resour
         body.authors = mod->authors();
         body.description = mod->description();
         body.homepage = mod->details().homeurl;
+        body.modId = mod->details().mod_id;
+        body.dependencies = mod->dependencies();
         body.isShaderLoader = looksLikeShaderLoader(*mod);
         body.modKind = ModCategories::instance()->kindOf(body.fileName, body.bytes);
     } else if (const auto* pack = dynamic_cast<const DataPack*>(&res)) {

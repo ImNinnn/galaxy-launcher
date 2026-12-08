@@ -40,6 +40,7 @@
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
+#include "ui/galaxy/GalaxyModal.h"
 #include "ui/dialogs/ResourceUpdateDialog.h"
 
 TexturePackPage::TexturePackPage(MinecraftInstance* instance, TexturePackFolderModel* model, QWidget* parent)
@@ -91,6 +92,7 @@ void TexturePackPage::downloadTexturePacks()
     m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createTexturePack(this, m_model, m_instance);
     connect(this, &QObject::destroyed, m_downloadDialog, &QDialog::close);
     connect(m_downloadDialog, &QDialog::finished, this, &TexturePackPage::downloadDialogFinished);
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }
 
@@ -244,5 +246,6 @@ void TexturePackPage::changeTexturePackVersion()
     connect(m_downloadDialog, &QDialog::finished, this, &TexturePackPage::downloadDialogFinished);
 
     m_downloadDialog->setResourceMetadata(resource.metadata());
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }

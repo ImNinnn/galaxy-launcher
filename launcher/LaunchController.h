@@ -68,6 +68,11 @@ class LaunchController : public Task {
 
     void setAccountToUse(MinecraftAccountPtr accountToUse) { m_accountToUse = std::move(accountToUse); }
 
+    // Galaxy: how this launch was made (the account chosen, if a dialog asked), to make it again (a relaunch).
+    LaunchMode actualLaunchMode() const { return m_actualLaunchMode; }
+    MinecraftAccountPtr accountToUse() const { return m_accountToUse; }
+    QString offlineName() const { return m_offlineName; }
+
     QString id() const { return m_instance->id(); }
 
     bool abort() override;

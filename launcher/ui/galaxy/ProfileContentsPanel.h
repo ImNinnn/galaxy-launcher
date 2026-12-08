@@ -24,6 +24,9 @@
 
 class MinecraftInstance;
 class PageContainer;
+class QButtonGroup;
+class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QVBoxLayout;
 class BasePageProvider;
@@ -31,7 +34,8 @@ class BasePageProvider;
 /**
  * List view companion: the selected profile's installed content, using Prism's own instance pages (Mods, Resource
  * Packs, Shader Packs, Data Packs, Texture Packs). They operate on the same models as the galaxy, so a change in
- * either view shows up in the other.
+ * either view shows up in the other. Galaxy's look: a card with the profile's icon, name and version, the pages as
+ * pill buttons, and the windows' rounded form style.
  */
 class ProfileContentsPanel : public QWidget {
     Q_OBJECT
@@ -49,7 +53,13 @@ class ProfileContentsPanel : public QWidget {
     QPointer<MinecraftInstance> m_instance;
     std::unique_ptr<BasePageProvider> m_provider;
     PageContainer* m_container = nullptr;
-    QLabel* m_header = nullptr;
+    QFrame* m_card = nullptr;
+    QLabel* m_icon = nullptr;
+    QLabel* m_title = nullptr;
+    QLabel* m_subtitle = nullptr;
+    QWidget* m_pillRow = nullptr;
+    QHBoxLayout* m_pills = nullptr;
+    QButtonGroup* m_pillGroup = nullptr;
     QLabel* m_placeholder = nullptr;
     QVBoxLayout* m_layout = nullptr;
 };

@@ -29,6 +29,8 @@
 #include <QUuid>
 #include <QtEndian>
 
+#include <utility>
+
 #include "Application.h"
 #include "BuildConfig.h"
 #include "GalaxySettings.h"
@@ -92,9 +94,6 @@ DiscordPresence::DiscordPresence(QObject* parent) : QObject(parent), m_launcherS
     m_update.setSingleShot(true);
     m_update.setInterval(1500);
     connect(&m_update, &QTimer::timeout, this, &DiscordPresence::pushActivity);
-    // With the Orbit look, the status shows Orbit Launcher and its logo (the Discord application stays Galaxy's).
-    connect(GalaxyLook::notifier(), &GalaxyLook::Notifier::changed, this, [this] { m_update.start(); });
-
     auto* instances = APPLICATION->instances();
     connect(instances, &QAbstractItemModel::rowsInserted, this, &DiscordPresence::watchInstances);
     connect(instances, &QAbstractItemModel::modelReset, this, &DiscordPresence::watchInstances);
@@ -117,12 +116,19 @@ DiscordPresence::~DiscordPresence()
 void DiscordPresence::reloadSettings()
 {
     m_enabled = APPLICATION->settings()->get(GalaxySettings::DiscordPresence).toBool();
-    if (!m_enabled) {
+    updateConnection();
+}
+
+void DiscordPresence::updateConnection()
+{
+    // While a game with Orbit runs, Galaxy closes its connection: an empty activity was not enough for Discord to
+    // show Orbit's status ahead of Galaxy's. It connects again when that game stops.
+    if (!m_enabled || orbitRunning()) {
         m_retry.stop();
-        if (m_socket) {
-            m_socket->abort();  // closing the connection clears the presence
-            m_socket->deleteLater();
-            m_socket = nullptr;
+        // Take the socket first: abort() emits disconnected() synchronously, and that handler clears m_socket.
+        if (auto* socket = std::exchange(m_socket, nullptr)) {
+            socket->abort();  // closing the connection clears the presence
+            socket->deleteLater();
         }
         m_ready = false;
         return;
@@ -161,18 +167,18 @@ void DiscordPresence::watchInstances()
             } else {
                 m_playingSince.remove(id);
             }
-            scheduleUpdate();
+            updateConnection();
         });
         if (instance->isRunning() && !m_playingSince.contains(instance->id())) {
             m_playingSince.insert(instance->id(), QDateTime::currentDateTimeUtc());
         }
     }
-    scheduleUpdate();
+    updateConnection();
 }
 
 void DiscordPresence::connectToDiscord()
 {
-    if (!m_enabled || (m_socket && m_socket->state() != QLocalSocket::UnconnectedState)) {
+    if (!m_enabled || orbitRunning() || (m_socket && m_socket->state() != QLocalSocket::UnconnectedState)) {
         return;
     }
     if (m_socket) {
@@ -284,6 +290,29 @@ bool DiscordPresence::isRichPresenceModFile(const QString& fileName)
     return rpc.match(fileName).hasMatch();
 }
 
+bool DiscordPresence::isOrbitModFile(const QString& fileName)
+{
+    static const QRegularExpression orbit(QStringLiteral("^orbit[-_ ]?(mod|cosmetics?)([-_ .]|$)"), QRegularExpression::CaseInsensitiveOption);
+    return orbit.match(fileName).hasMatch();
+}
+
+bool DiscordPresence::orbitRunning() const
+{
+    for (auto it = m_playingSince.constBegin(); it != m_playingSince.constEnd(); ++it) {
+        auto* minecraft = APPLICATION->instances()->getInstanceById(it.key());
+        if (!minecraft || !minecraft->isRunning()) {
+            continue;
+        }
+        const QDir mods(minecraft->modsRoot());
+        for (const auto& name : mods.entryList({ QStringLiteral("*.jar") }, QDir::Files)) {
+            if (isOrbitModFile(name)) {
+                return true;  // (".disabled" files are not listed)
+            }
+        }
+    }
+    return false;
+}
+
 bool DiscordPresence::hasRichPresenceMod(MinecraftInstance* instance)
 {
     const QDir mods(instance->modsRoot());
@@ -308,8 +337,7 @@ void DiscordPresence::pushActivity()
         return;
     }
     QJsonObject activity;
-    const QString largeImage = GalaxyLook::orbit() ? QStringLiteral("https://orbitcosmetics.dev/assets/img/icon-512.png") : m_iconUrl;
-    QJsonObject assets{ { "large_image", largeImage }, { "large_text", GalaxyLook::launcherName() } };
+    QJsonObject assets{ { "large_image", m_iconUrl }, { "large_text", GalaxyLook::launcherName() } };
     if (auto* playing = playingInstance()) {
         auto* profile = playing->getPackProfile();
         const auto version = profile ? profile->getComponentVersion("net.minecraft") : QString();

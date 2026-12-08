@@ -34,6 +34,7 @@
  */
 
 #include "MSALoginDialog.h"
+#include "ui/galaxy/GalaxyModal.h"
 #include "Application.h"
 #include "settings/SettingsObject.h"
 
@@ -280,6 +281,7 @@ void MSALoginDialog::onAuthFlowStatus(QString status)
 MinecraftAccountPtr MSALoginDialog::newAccount(QWidget* parent)
 {
     MSALoginDialog dlg(parent);
+    GalaxyModal::host(&dlg);  // Galaxy: over the main window
     if (dlg.exec() == QDialog::Accepted) {
         return dlg.m_account;
     }

@@ -85,6 +85,9 @@ GalaxyPage::GalaxyPage(QWidget* parent) : QWidget(parent)
     lookForm->addRow(tr("Star field:"), m_starfield);
     m_showOrbits = new QCheckBox(tr("Show orbit paths"), look);
     lookForm->addRow(QString(), m_showOrbits);
+    m_constellations = new QCheckBox(tr("Constellations: link mods to the mods they depend on"), look);
+    m_constellations->setToolTip(tr("Lines between planets show dependencies; hover a planet to light up what it needs and what needs it."));
+    lookForm->addRow(QString(), m_constellations);
     m_categoryOutlines = new QCheckBox(tr("Outline profile categories in the galaxy"), look);
     m_categoryOutlines->setToolTip(tr("A dashed circle around the profiles of each category. The category's name is always shown."));
     lookForm->addRow(QString(), m_categoryOutlines);
@@ -165,6 +168,7 @@ void GalaxyPage::load()
     m_orbitAnimation->setChecked(s->get(GalaxySettings::OrbitAnimation).toBool());
     m_backgroundMotion->setChecked(s->get(GalaxySettings::BackgroundMotion).toBool());
     m_showOrbits->setChecked(s->get(GalaxySettings::ShowOrbits).toBool());
+    m_constellations->setChecked(s->get(GalaxySettings::Constellations).toBool());
     m_zoomButtons->setChecked(s->get(GalaxySettings::ZoomButtons).toBool());
     m_resetViewButton->setChecked(s->get(GalaxySettings::ResetViewButton).toBool());
     m_systemNotifications->setChecked(s->get(GalaxySettings::SystemNotifications).toBool());
@@ -193,6 +197,7 @@ bool GalaxyPage::apply()
     s->set(GalaxySettings::OrbitAnimation, m_orbitAnimation->isChecked());
     s->set(GalaxySettings::BackgroundMotion, m_backgroundMotion->isChecked());
     s->set(GalaxySettings::ShowOrbits, m_showOrbits->isChecked());
+    s->set(GalaxySettings::Constellations, m_constellations->isChecked());
     s->set(GalaxySettings::ZoomButtons, m_zoomButtons->isChecked());
     s->set(GalaxySettings::ResetViewButton, m_resetViewButton->isChecked());
     s->set(GalaxySettings::SystemNotifications, m_systemNotifications->isChecked());

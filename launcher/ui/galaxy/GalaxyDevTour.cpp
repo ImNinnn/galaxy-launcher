@@ -69,6 +69,10 @@
 #include "settings/SettingsObject.h"
 #include "ui/themes/ThemeManager.h"
 #include "ui/MainWindow.h"
+#include <QComboBox>
+#include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/NewProfileWindow.h"
+#include "ui/galaxy/AccountsWindow.h"
 #include "ui/pages/instance/ExternalResourcesPage.h"
 #include "ui/dialogs/AboutDialog.h"
 #include "ui/dialogs/ChooseOfflineNameDialog.h"
@@ -96,12 +100,30 @@ void click(QWidget* widget, QPointF at)
 /** Captures the dialog or menu that the action opens (they block), then dismisses it. */
 void captureBlocking(const QString& file, const std::function<void()>& open)
 {
-    QTimer::singleShot(900, qApp, [file] {
+    // Windows over the main window do not block: wait for the capture, so the next one cannot pick this window.
+    auto done = std::make_shared<bool>(false);
+    QTimer::singleShot(900, qApp, [file, done] {
+        *done = true;
         QWidget* shown = QApplication::activePopupWidget();
         if (!shown) {
             shown = QApplication::activeModalWidget();
         }
         if (!shown) {
+            // A window over the main window (GalaxyModal, including Prism dialogs it hosts): the whole main window,
+            // then close the topmost one (the last created).
+            if (auto* main = GalaxyModal::mainWindow()) {
+                GalaxyModal* top = nullptr;
+                for (auto* modal : main->findChildren<GalaxyModal*>()) {
+                    if (modal->isVisible()) {
+                        top = modal;
+                    }
+                }
+                if (top) {
+                    main->grab().save(file);
+                    emit top->closeRequested();
+                    return;
+                }
+            }
             qWarning() << "Developer tour: nothing opened for" << file;
             return;
         }
@@ -113,6 +135,12 @@ void captureBlocking(const QString& file, const std::function<void()>& open)
         }
     });
     open();
+    QElapsedTimer waited;
+    waited.start();
+    while (!*done && waited.elapsed() < 5000) {
+        QApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    QApplication::processEvents();
 }
 
 void hover(QWidget* widget, QPointF at)
@@ -318,7 +346,29 @@ void runLaunchTest(MainWindow* window, GalaxyView* galaxy, const QString& direct
         }
         auto finish = new QTimer(window);
         auto waited = std::make_shared<int>(0);
+        // GALAXY_DEV_EXPECT_RELAUNCH=1: the game quits to be started again (Orbit's restart, "--relaunch"): wait for
+        // Galaxy to start it again and for that game to end, prompts still answered, before finishing.
+        const bool expectRelaunch = qEnvironmentVariableIntValue("GALAXY_DEV_EXPECT_RELAUNCH") == 1 && exitedEarly;
+        auto relaunchPhase = std::make_shared<int>(expectRelaunch ? 0 : 2);
+        auto relaunchWait = std::make_shared<int>(0);
         QObject::connect(finish, &QTimer::timeout, window, [=] {
+            if (*relaunchPhase == 0) {
+                if (instance->isRunning()) {
+                    *relaunchPhase = 1;
+                    qInfo() << "Launch test: launched again after the game asked, after" << *relaunchWait / 2.0 << "s PASSED";
+                } else if (++*relaunchWait > 1200) {
+                    *relaunchPhase = 2;
+                    qWarning() << "Launch test: FAILED, the game was not launched again";
+                }
+                return;
+            }
+            if (*relaunchPhase == 1) {
+                if (instance->isRunning() && ++*relaunchWait < 2400) {
+                    return;
+                }
+                *relaunchPhase = 2;
+                qInfo() << "Launch test: the game launched again has exited";
+            }
             if (instance->isRunning() && ++*waited < 40) {
                 return;
             }
@@ -810,7 +860,7 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
         const auto* brand = window->findChild<QLabel*>("galaxyBrand");
         const auto* topBar = window->findChild<GalaxyTopBar*>();
         const bool lookOk = GalaxyLook::orbit() == orbit;
-        const bool nameOk = brand && brand->text() == (orbit ? QStringLiteral("Orbit Launcher") : BuildConfig.LAUNCHER_DISPLAYNAME);
+        const bool nameOk = brand && brand->text() == BuildConfig.LAUNCHER_DISPLAYNAME;
         const bool titleOk = window->windowTitle().contains(GalaxyLook::launcherName());
         const bool chromeOk = topBar && topBar->styleSheet().contains("Silkscreen") == orbit;
         const bool styleOk = qApp->styleSheet().contains("#FF2626") == orbit;
@@ -1022,7 +1072,7 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
                   APPLICATION->ShowGlobalSettings(window, page);
                   QApplication::processEvents();
                   window->grab().save(QDir(directory).filePath(file));
-                  const bool embedded = window->m_settingsPanel && window->m_stack->currentWidget() == window->m_settingsPanel;
+                  const bool embedded = window->m_settingsPanel && window->m_settingsPanel->isVisible() && window->m_settingsPanel->parentWidget() == window;
                   const bool closed = window->closeSettingsPanel() && !window->panelShown();
                   qInfo() << "Settings page test:" << page << "embedded" << embedded << "closed" << closed
                           << (embedded && closed ? "PASSED" : "FAILED");
@@ -1052,24 +1102,89 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
                   captureBlocking(QDir(directory).filePath("35-launcher-update.png"), [window] { window->m_launcherUpdateAction->trigger(); });
               }
               settingsShot("launcher-settings", "31-general-settings.png");
+              settingsShot("appearance-settings", "31b-appearance-settings.png");
 
               // The profile window (with its logs) is a page of the main window too.
               if (auto* instance = APPLICATION->instances()->getInstanceById(target)) {
                   APPLICATION->showInstanceWindow(instance, "console");
                   QApplication::processEvents();
                   window->grab().save(QDir(directory).filePath("36-profile-window.png"));
-                  const bool embedded = window->m_instancePanels && window->m_stack->currentWidget() == window->m_instancePanels;
+                  const bool embedded = window->shownInstanceWindow() && window->m_instanceModal->isVisible();
                   const bool closed = window->leavePanels() && !window->panelShown();
                   qInfo() << "Profile window test: embedded" << embedded << "closed" << closed << (embedded && closed ? "PASSED" : "FAILED");
+              }
+
+              // Accounts: Galaxy's own window (with skins), in Settings › Accounts.
+              {
+                  window->showAccounts();
+                  QApplication::processEvents();
+                  window->grab().save(QDir(directory).filePath("36d-accounts.png"));
+                  auto* accounts = window->findChild<AccountsWindow*>();
+                  const bool inSettings = accounts && accounts->isVisible() && window->m_settingsPanel && window->m_settingsPanel->isAncestorOf(accounts);
+                  qInfo() << "Accounts window test: in settings" << inSettings << (inSettings ? "PASSED" : "FAILED");
+                  window->leavePanels();
+                  QApplication::processEvents();
+              }
+
+              // New profile: Galaxy's own window over the main window; Fabric gets its recommended version.
+              {
+                  window->showNewProfile(QString(), "create");
+                  auto* newProfile = window->findChild<NewProfileWindow*>();
+                  auto waitFor = [](const std::function<bool()>& done) {
+                      QElapsedTimer timer;
+                      timer.start();
+                      while (!done() && timer.elapsed() < 15000) {
+                          QApplication::processEvents(QEventLoop::AllEvents, 50);
+                      }
+                  };
+                  auto* minecraft = newProfile ? newProfile->findChild<QComboBox*>("galaxyNewMinecraft") : nullptr;
+                  waitFor([minecraft] { return !minecraft || minecraft->count() > 0; });
+                  QPushButton* fabric = nullptr;
+                  if (newProfile) {
+                      for (auto* button : newProfile->findChildren<QPushButton*>("galaxyLoaderChoice")) {
+                          if (button->text() == "Fabric") {
+                              fabric = button;
+                          }
+                      }
+                  }
+                  if (fabric) {
+                      fabric->click();
+                  }
+                  auto* loaderVersion = newProfile ? newProfile->findChild<QComboBox*>("galaxyNewLoaderVersion") : nullptr;
+                  waitFor([loaderVersion] { return !loaderVersion || loaderVersion->count() > 0; });
+                  QApplication::processEvents();
+                  window->grab().save(QDir(directory).filePath("36b-new-profile.png"));
+                  auto* create = newProfile ? newProfile->findChild<QPushButton*>("galaxyNewCreate") : nullptr;
+                  const bool versions = minecraft && minecraft->count() > 0;
+                  const bool loaders = loaderVersion && loaderVersion->count() > 0;
+                  const bool ready = create && create->isEnabled();
+                  qInfo() << "New profile test: Minecraft versions" << (minecraft ? minecraft->count() : 0) << "Fabric versions"
+                          << (loaderVersion ? loaderVersion->count() : 0) << "ready" << ready << (versions && loaders && ready ? "PASSED" : "FAILED");
+                  if (newProfile) {
+                      newProfile->showPage("import");
+                      QApplication::processEvents();
+                      window->grab().save(QDir(directory).filePath("36c-new-profile-import.png"));
+                      // The modpack browsers are pages of the same window, not a window of their own.
+                      newProfile->showPage("modrinth");
+                      auto* modpacks = newProfile->findChild<QDialog*>();
+                      QElapsedTimer loading;  // let the browser load its first results
+                      loading.start();
+                      waitFor([&loading] { return loading.elapsed() > 4000; });
+                      window->grab().save(QDir(directory).filePath("36e-new-profile-modrinth.png"));
+                      const bool embedded = modpacks && modpacks->isVisible() && !modpacks->isWindow();
+                      qInfo() << "Modpack browser test: embedded" << embedded << (embedded ? "PASSED" : "FAILED");
+                      emit newProfile->finished();
+                      QApplication::processEvents();
+                  }
               }
           },
           QString() },
         { 6000, [window] { window->openDiscover(); }, QString() },
         { 100,
           [window, directory] {
-              // Discover splits the main window: the galaxy and Discover side by side.
+              // Discover is a window over the main window, like settings.
               auto* discover = window->findChild<QWidget*>("galaxyDiscoverWindow");
-              qInfo() << "Discover split test:" << (discover && discover->isVisible() && !discover->isWindow() ? "PASSED" : "FAILED");
+              qInfo() << "Discover window test:" << (discover && discover->isVisible() && !discover->isWindow() ? "PASSED" : "FAILED");
               window->grab().save(QDir(directory).filePath("26-discover-mods.png"));
 
               // Opening settings closes Discover; the settings button again closes settings; Add content toggles Discover.
@@ -1146,10 +1261,10 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
               }
               QApplication::processEvents();
               window->grab().save(QDir(directory).filePath("38-discover-gravity.png"));
-              // Orbit is made for Minecraft 26.x: a profile for another version is offered nothing (the version filter works).
+              // Orbit has builds from Minecraft 1.20.1 to 26.x; an older profile is offered nothing (the version filter works).
               auto* profile = APPLICATION->instances()->getInstanceById(target);
               const auto minecraft = profile ? profile->getPackProfile()->getComponentVersion("net.minecraft") : QString();
-              const bool orbitExpected = minecraft.startsWith("26.");
+              const bool orbitExpected = minecraft.startsWith("26.") || minecraft.startsWith("1.21") || minecraft == "1.20.1";
               const bool passed = orbitExpected ? (first && first->name == "Orbit" && first->provider == ModPlatform::ResourceProvider::GRAVITY)
                                                 : !first;
               qInfo() << "Gravity Studios source test: Minecraft" << minecraft << "first result for \"orbit\" is"

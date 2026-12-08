@@ -27,6 +27,8 @@ finish-args:
   # Discord Rich Presence: Discord's IPC socket (native Discord, and the Discord Flatpak).
   - --filesystem=xdg-run/discord-ipc-0
   - --filesystem=xdg-run/app/com.discordapp.Discord:create
+  # Media players (MPRIS) on the session bus: mods such as Orbit show what plays and control it from the game.
+  - --talk-name=org.mpris.MediaPlayer2.*
 
 modules:
   - name: cmark

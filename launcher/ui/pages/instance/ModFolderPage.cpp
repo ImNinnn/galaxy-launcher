@@ -58,6 +58,8 @@
 
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
+#include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/ProjectActions.h"
 #include "ui/dialogs/ResourceUpdateDialog.h"
 
 #include "minecraft/PackProfile.h"
@@ -192,10 +194,17 @@ void ModFolderPage::downloadMods()
         return;
     }
 
+    // Galaxy: browsing for new content happens in Discover (over the main window).
+    if (m_model == m_instance->loaderModList()) {
+        ProjectActions::openDownloadDialog(this, m_instance, ProjectActions::Category::Mods);
+        return;
+    }
+
     m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createMod(this, m_model, m_instance);
     connect(this, &QObject::destroyed, m_downloadDialog, &QDialog::close);
     connect(m_downloadDialog, &QDialog::finished, this, &ModFolderPage::downloadDialogFinished);
 
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }
 
@@ -363,6 +372,7 @@ void ModFolderPage::changeModVersion()
     connect(m_downloadDialog, &QDialog::finished, this, &ModFolderPage::downloadDialogFinished);
 
     m_downloadDialog->setResourceMetadata((*modsList.begin())->metadata());
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }
 

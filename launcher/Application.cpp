@@ -104,6 +104,7 @@
 #include <QStringList>
 #include <QStringLiteral>
 #include <QStyleFactory>
+#include <QTimer>
 #include <QTranslator>
 #include <QWindow>
 #include <utility>
@@ -335,6 +336,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
           { { "w", "world" }, "Join the specified world on launch (only valid in combination with --launch)", "world" },
           { { "a", "profile" }, "Use the account specified by its profile name (only valid in combination with --launch)", "profile" },
           { { "o", "offline" }, "Launch offline, with given player name (only valid in combination with --launch)", "offline" },
+          // Galaxy: the game asks for this (Orbit's restart) and quits; the instance starts again once it has exited.
+          { "relaunch", "Launch the instance again once it has exited (only valid in combination with --launch)" },
           { "alive", "Write a small '" + g_liveCheckFile + "' file after the launcher starts" },
           { "show-window", "Show the main launcher window (useful in combination with --launch)" },
           { { "I", "import" }, "Import instance or resource from specified local path or URL", "url" },
@@ -356,6 +359,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_offlineName = parser.value("offline");
     }
     m_liveCheck = parser.isSet("alive");
+    m_relaunch = parser.isSet("relaunch");
 
     m_instanceIdToShowWindowOf = parser.value("show");
     m_showMainWindow = parser.isSet("show-window");
@@ -487,7 +491,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                 }
             } else {
                 ApplicationMessage launch;
-                launch.command = "launch";
+                launch.command = m_relaunch ? "relaunch" : "launch";
                 launch.args["id"] = m_instanceIdToLaunch;
 
                 if (!m_serverToJoin.isEmpty()) {
@@ -1491,7 +1495,7 @@ void Application::messageReceived(const QByteArray& message)
             showMainWindow(false);
         }
         m_mainWindow->processURLs({ normalizeImportUrl(url) });
-    } else if (command == "launch") {
+    } else if (command == "launch" || command == "relaunch") {
         QString id = received.args["id"];
         QString server = received.args["server"];
         QString world = received.args["world"];
@@ -1527,7 +1531,42 @@ void Application::messageReceived(const QByteArray& message)
             }
         }
 
-        launch(instance, offline ? LaunchMode::Offline : LaunchMode::Normal, serverObject, accountObject, offlineName);
+        auto mode = offline ? LaunchMode::Offline : LaunchMode::Normal;
+        if (command == "relaunch" && instance->isRunning()) {
+            // As it was launched this time: same mode (offline, demo), same account, same offline name.
+            {
+                QMutexLocker locker(&m_instanceExtrasMutex);
+                if (const auto& controller = m_instanceExtras[instance->id()].controller) {
+                    // The mode it actually ran in (demo when the account does not own the game), so nothing is asked again.
+                    mode = controller->actualLaunchMode();
+                    if (!accountObject) {
+                        accountObject = controller->accountToUse();
+                    }
+                    if (offlineName.isEmpty()) {
+                        offlineName = controller->offlineName();
+                    }
+                }
+            }
+            // The game asked to be started again (Orbit's restart) and is quitting: once it has exited, the instance
+            // starts again with the same account, on the server or world it was in.
+            qDebug() << "Instance" << id << "will be launched again once it has exited";
+            auto connection = std::make_shared<QMetaObject::Connection>();
+            *connection = connect(instance, &BaseInstance::runningStatusChanged, this,
+                                  [this, instance, mode, serverObject, accountObject, offlineName, connection](bool running) {
+                                      if (running) {
+                                          return;
+                                      }
+                                      disconnect(*connection);
+                                      // After the launch task has finished its own clean-up.
+                                      QTimer::singleShot(1000, this, [this, instance, mode, serverObject, accountObject, offlineName] {
+                                          launch(instance, mode, serverObject, accountObject, offlineName);
+                                      });
+                                  });
+            // A game that never quits does not leave a relaunch waiting forever.
+            QTimer::singleShot(120000, this, [connection] { QObject::disconnect(*connection); });
+            return;
+        }
+        launch(instance, mode, serverObject, accountObject, offlineName);
     } else {
         qWarning() << "Received invalid message" << message;
     }
@@ -1916,9 +1955,8 @@ void Application::updateCapabilities()
     if (!getMSAClientID().isEmpty()) {
         m_capabilities |= SupportsMSA;
     }
-    if (!getFlameAPIKey().isEmpty()) {
-        m_capabilities |= SupportsFlame;
-    }
+    // Galaxy Launcher: CurseForge always works, through Orbit Cloud when no key is set (FlameAPI::baseUrl()).
+    m_capabilities |= SupportsFlame;
 
 #ifdef Q_OS_LINUX
 #ifdef ENABLE_GAMEMODE

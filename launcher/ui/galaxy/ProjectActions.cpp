@@ -17,6 +17,8 @@
 
 #include "ProjectActions.h"
 
+#include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/ModDetailsWindow.h"
 #include "DiscoverWindow.h"
 #include "ModCategories.h"
 #include "Notifications.h"
@@ -176,6 +178,7 @@ bool ensureModLoader(QWidget* parent, MinecraftInstance* instance)
         return false;
     }
     InstallLoaderDialog dialog(profile, QString(), parent);
+    GalaxyModal::host(&dialog);
     if (dialog.exec() == 0) {
         return false;
     }
@@ -338,6 +341,10 @@ void showContextMenu(QWidget* parent, MinecraftInstance* instance, const Celesti
 
 void showDetails(QWidget* parent, MinecraftInstance* instance, const CelestialBody& body)
 {
+    // Galaxy: over the main window, with the project's description; a dialog only when there is no main window.
+    if (ModDetailsWindow::open(instance, body)) {
+        return;
+    }
     QDialog dialog(parent);
     dialog.setWindowTitle(body.name);
     dialog.setMinimumWidth(460);
@@ -537,6 +544,7 @@ void changeVersion(QWidget* parent, MinecraftInstance* instance, const Celestial
     });
     // Opens the project's version list; the old file is only replaced after the user picks a version and confirms.
     dialog->setResourceMetadata(metadata);
+    GalaxyModal::host(dialog);
     dialog->open();
 }
 
@@ -582,6 +590,7 @@ void update(QWidget* parent, MinecraftInstance* instance, const CelestialBody& b
         CustomMessageBox::selectable(parent, tr("Update checker"), tr("\"%1\" is up to date.").arg(body.name))->exec();
         return;
     }
+    GalaxyModal::host(&dialog);
     if (dialog.exec() == 0) {
         return;
     }
@@ -624,6 +633,7 @@ void updateAll(QWidget* parent, MinecraftInstance* instance)
         return;
     }
     UpdatesDialog dialog(parent, instance->name(), updates);
+    GalaxyModal::host(&dialog);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }

@@ -50,6 +50,7 @@ void registerSettings(SettingsObject* settings)
     settings->registerSetting(SystemNotifications, true);
     settings->registerSetting(ZoomButtons, false);
     settings->registerSetting(ResetViewButton, false);
+    settings->registerSetting(Constellations, true);
 }
 
 QString initialView(SettingsObject* settings)

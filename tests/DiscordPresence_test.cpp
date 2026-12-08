@@ -45,6 +45,25 @@ class DiscordPresenceTest : public QObject {
         QFETCH(bool, rpc);
         QCOMPARE(DiscordPresence::isRichPresenceModFile(file), rpc);
     }
+
+    void recognisesOrbit_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<bool>("orbit");
+        QTest::newRow("Fabric") << "orbit-mod-mc26.3-2.4.1.jar" << true;
+        QTest::newRow("store build") << "orbit-mod-mc1.20.1-2.3.0-store.jar" << true;
+        QTest::newRow("NeoForge") << "orbit-mod-mc1.21.1-neoforge-3.0.8.jar" << true;
+        QTest::newRow("cosmetics") << "Orbit-Cosmetics-1.3.2.jar" << true;
+        QTest::newRow("another orbit") << "orbital-strike-1.0.jar" << false;
+        QTest::newRow("orbit in a name") << "planet-orbit-mod-1.0.jar" << false;
+    }
+
+    void recognisesOrbit()
+    {
+        QFETCH(QString, file);
+        QFETCH(bool, orbit);
+        QCOMPARE(DiscordPresence::isOrbitModFile(file), orbit);
+    }
 };
 
 QTEST_GUILESS_MAIN(DiscordPresenceTest)

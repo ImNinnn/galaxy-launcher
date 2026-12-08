@@ -24,6 +24,7 @@
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
+#include "ui/galaxy/GalaxyModal.h"
 #include "ui/dialogs/ResourceUpdateDialog.h"
 
 DataPackPage::DataPackPage(MinecraftInstance* instance, DataPackFolderModel* model, QWidget* parent)
@@ -74,6 +75,7 @@ void DataPackPage::downloadDataPacks()
     connect(this, &QObject::destroyed, m_downloadDialog, &QDialog::close);
     connect(m_downloadDialog, &QDialog::finished, this, &DataPackPage::downloadDialogFinished);
 
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }
 
@@ -222,6 +224,7 @@ void DataPackPage::changeDataPackVersion()
 
     m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createDataPack(this, m_model, m_instance, true);
     m_downloadDialog->setResourceMetadata(resource.metadata());
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     if (m_downloadDialog->exec() != 0) {
         ConcurrentTask tasks("Download Data Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(&tasks, &Task::failed, this,

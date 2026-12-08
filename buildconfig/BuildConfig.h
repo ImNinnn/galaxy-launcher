@@ -206,6 +206,8 @@ class Config {
 
     QString FLAME_BASE_URL = "https://api.curseforge.com/v1";
     QString FLAME_DOWNLOAD_HOST = "edge.forgecdn.net";
+    /// Galaxy Launcher: CurseForge's API through Orbit Cloud, which adds Gravity Studios' key (used without a key of one's own).
+    QString GALAXY_CURSEFORGE_PROXY_URL = "https://api.orbitcosmetics.dev/v1/curseforge/v1";
 
     QString versionString() const;
     /**

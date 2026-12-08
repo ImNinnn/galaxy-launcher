@@ -49,6 +49,8 @@ class ResourceDownloadDialog : public QDialog, public BasePageProvider {
 
    public:
     using DownloadTaskPtr = shared_qobject_ptr<ResourceDownloadTask>;
+    /** Galaxy: the pages (one per source), for Discover's source buttons. */
+    PageContainer* container() const { return m_container; }
 
     static ResourceDownloadDialog* createMod(QWidget* parent,
                                              ResourceFolderModel* mods,

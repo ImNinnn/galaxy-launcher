@@ -40,6 +40,8 @@
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
+#include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/ProjectActions.h"
 #include "ui/dialogs/ResourceUpdateDialog.h"
 
 ResourcePackPage::ResourcePackPage(MinecraftInstance* instance, ResourcePackFolderModel* model, QWidget* parent)
@@ -86,11 +88,8 @@ void ResourcePackPage::updateFrame(const QModelIndex& current, [[maybe_unused]] 
 
 void ResourcePackPage::downloadResourcePacks()
 {
-    m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createResourcePack(this, m_model, m_instance);
-    connect(this, &QObject::destroyed, m_downloadDialog, &QDialog::close);
-    connect(m_downloadDialog, &QDialog::finished, this, &ResourcePackPage::downloadDialogFinished);
-
-    m_downloadDialog->open();
+    // Galaxy: browsing for new content happens in Discover (over the main window).
+    ProjectActions::openDownloadDialog(this, m_instance, ProjectActions::Category::ResourcePacks);
 }
 
 void ResourcePackPage::downloadDialogFinished(int result)
@@ -243,5 +242,6 @@ void ResourcePackPage::changeResourcePackVersion()
     connect(m_downloadDialog, &QDialog::finished, this, &ResourcePackPage::downloadDialogFinished);
 
     m_downloadDialog->setResourceMetadata(resource.metadata());
+    GalaxyModal::host(m_downloadDialog);  // Galaxy: over the main window, not a window of its own
     m_downloadDialog->open();
 }

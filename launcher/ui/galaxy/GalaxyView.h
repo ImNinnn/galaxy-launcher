@@ -273,6 +273,8 @@ class GalaxyView : public QWidget {
     void launchFromBlackHole();
     void paintBeam(QPainter& p, const Camera& cam, qreal fade);
     void renameBlackHole();
+    /** Pairs of planet node indexes (dependent, dependency), from the mods' own declared dependencies. */
+    QList<std::pair<int, int>> constellationLinks() const;
     void paintSystemLayer(QPainter& p, qreal alpha, QPointF origin, qreal zoom);
     void paintTooltip(QPainter& p);
     void paintStatus(QPainter& p);
@@ -442,6 +444,7 @@ class GalaxyView : public QWidget {
     bool m_reducedMotion = false;
     bool m_orbitAnimation = true;
     bool m_showOrbits = true;
+    bool m_constellations = true;
     bool m_categoryOutlines = true;
     bool m_backgroundMotion = true;
     int m_renderQuality = 2;

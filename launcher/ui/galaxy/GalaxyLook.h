@@ -49,7 +49,7 @@ void setTheme(const QString& themeId);
 /** True while the Orbit theme is selected. */
 bool orbit();
 
-/** "Orbit Launcher" with the Orbit theme, the launcher's own display name otherwise. For text shown to the user only. */
+/** The launcher's display name ("Galaxy Launcher"), with every theme. For text shown to the user. */
 QString launcherName();
 
 /** The launcher's logo for the current look. */

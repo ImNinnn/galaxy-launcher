@@ -29,6 +29,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "ui/galaxy/GalaxyModal.h"
 #include "BaseInstance.h"
 #include "settings/SettingsObject.h"
 #include "CelestialPainter.h"
@@ -219,6 +220,7 @@ bool pick(BaseInstance* instance, QWidget* parent)
         dialog.accept();
     });
 
+    GalaxyModal::host(&dialog);
     if (dialog.exec() != QDialog::Accepted) {
         return false;
     }

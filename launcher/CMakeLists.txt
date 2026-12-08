@@ -833,6 +833,14 @@ SET(LAUNCHER_SOURCES
     ui/galaxy/GalaxyLayout.cpp
     ui/galaxy/GalaxyLook.h
     ui/galaxy/GalaxyLook.cpp
+    ui/galaxy/GalaxyModal.h
+    ui/galaxy/GalaxyModal.cpp
+    ui/galaxy/NewProfileWindow.h
+    ui/galaxy/NewProfileWindow.cpp
+    ui/galaxy/AccountsWindow.h
+    ui/galaxy/ModDetailsWindow.cpp
+    ui/galaxy/ModDetailsWindow.h
+    ui/galaxy/AccountsWindow.cpp
     ui/galaxy/OrbitPainter.h
     ui/galaxy/OrbitPainter.cpp
     ui/galaxy/GalaxySearchBar.h

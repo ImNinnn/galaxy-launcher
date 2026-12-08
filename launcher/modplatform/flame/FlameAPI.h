@@ -22,6 +22,9 @@ class FlameAPI : public ResourceAPI {
         return s_instance;
     }
 
+    /** CurseForge's API: directly with the user's key, otherwise through Orbit Cloud (Galaxy Launcher). */
+    static QString baseUrl();
+
     static QString getModFileChangelog(int modId, int fileId);
 
     static std::optional<ModPlatform::IndexedVersion> getLatestVersion(const QList<ModPlatform::IndexedVersion>& versions,

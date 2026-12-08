@@ -25,10 +25,11 @@
 #include "ProjectActions.h"
 
 class MinecraftInstance;
+class GalaxyModal;
+class GalaxyNav;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
-class QSplitter;
-class QTabBar;
 class QVBoxLayout;
 
 namespace ResourceDownload {
@@ -49,11 +50,9 @@ class DiscoverWindow : public QDialog {
    public:
     /** Opens (or raises) the window for a profile and category, optionally pre-filled with a search. */
     static void showFor(QWidget* parent, MinecraftInstance* instance, ProjectActions::Category category, const QString& search = QString());
-    /** Galaxy: open Discover beside the views in this splitter (the main window's) instead of as a window. */
-    static void setHost(QSplitter* host);
-    /** Galaxy: whether Discover is open beside the views. */
+    /** Galaxy: whether Discover is open over the main window (a GalaxyModal). */
     static bool isOpenBeside();
-    /** Galaxy: closes Discover beside the views; false if it stays (the user kept an uninstalled selection). */
+    /** Galaxy: closes Discover over the main window; false if it stays (the user kept an uninstalled selection). */
     static bool closeBeside();
 
    public slots:
@@ -73,12 +72,16 @@ class DiscoverWindow : public QDialog {
     bool confirmDiscard();
     void showPlaceholder(const QString& text, const QString& buttonText, const std::function<void()>& action);
 
+    void updateTitle();
+
     static QPointer<DiscoverWindow> s_window;
-    static QPointer<QSplitter> s_host;
+    static QPointer<GalaxyModal> s_modal;
     bool m_embedded = false;
 
     QComboBox* m_profile = nullptr;
-    QTabBar* m_tabs = nullptr;
+    GalaxyNav* m_nav = nullptr;
+    QWidget* m_sourceRow = nullptr;
+    QHBoxLayout* m_sources = nullptr;
     QLabel* m_status = nullptr;
     QWidget* m_host = nullptr;
     QVBoxLayout* m_hostLayout = nullptr;

@@ -13,6 +13,14 @@
 #include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
+QString FlameAPI::baseUrl()
+{
+    // Galaxy Launcher: with a key of one's own, CurseForge directly; without one, through Orbit Cloud, which adds
+    // Gravity Studios' key on its side (the key never reaches the launcher).
+    auto* application = qobject_cast<Application*>(QCoreApplication::instance());  // none in unit tests
+    return application && application->getFlameAPIKey().isEmpty() ? BuildConfig.GALAXY_CURSEFORGE_PROXY_URL : BuildConfig.FLAME_BASE_URL;
+}
+
 std::pair<Task::Ptr, QByteArray*> FlameAPI::matchFingerprints(const QList<uint>& fingerprints)
 {
     auto netJob = makeShared<NetJob>(QString("Flame::MatchFingerprints"), APPLICATION->network());
@@ -27,7 +35,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::matchFingerprints(const QList<uint>&
 
     QJsonDocument body(bodyObj);
     auto bodyRaw = body.toJson();
-    auto [action, response] = Net::ApiRequest::makeByteArray(QString(BuildConfig.FLAME_BASE_URL + "/fingerprints"), bodyRaw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(FlameAPI::baseUrl() + "/fingerprints/432"), bodyRaw);
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -40,7 +48,7 @@ QString FlameAPI::getModFileChangelog(int modId, int fileId)
 
     auto netJob = makeShared<NetJob>(QString("Flame::FileChangelog"), APPLICATION->network());
     auto [action, response] = Net::ApiRequest::makeByteArray(
-        QString(BuildConfig.FLAME_BASE_URL + "/mods/%1/files/%2/changelog")
+        QString(FlameAPI::baseUrl() + "/mods/%1/files/%2/changelog")
             .arg(QString::fromStdString(std::to_string(modId)), QString::fromStdString(std::to_string(fileId))));
     netJob->addNetAction(action);
 
@@ -79,7 +87,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getProjects(QStringList addonIds) co
 
     QJsonDocument body(bodyObj);
     auto bodyRaw = body.toJson();
-    auto [action, response] = Net::ApiRequest::makeByteArray(QString(BuildConfig.FLAME_BASE_URL + "/mods"), bodyRaw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(FlameAPI::baseUrl() + "/mods"), bodyRaw);
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, netJob.get(), [bodyRaw] { qDebug() << bodyRaw; });
@@ -102,7 +110,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getFiles(const QStringList& fileIds)
     QJsonDocument body(bodyObj);
     auto bodyRaw = body.toJson();
 
-    auto [action, response] = Net::ApiRequest::makeByteArray(QString(BuildConfig.FLAME_BASE_URL + "/mods/files"), bodyRaw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(FlameAPI::baseUrl() + "/mods/files"), bodyRaw);
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, netJob.get(), [bodyRaw] { qDebug() << bodyRaw; });
@@ -114,7 +122,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getFile(const QString& addonId, cons
 {
     auto netJob = makeShared<NetJob>(QString("Flame::GetFile"), APPLICATION->network());
     auto [action, response] =
-        Net::ApiRequest::makeByteArray(QUrl(QString(BuildConfig.FLAME_BASE_URL + "/mods/%1/files/%2").arg(addonId, fileId)));
+        Net::ApiRequest::makeByteArray(QUrl(QString(FlameAPI::baseUrl() + "/mods/%1/files/%2").arg(addonId, fileId)));
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, netJob.get(),
@@ -217,7 +225,7 @@ bool FlameAPI::validateModLoaders(ModPlatform::ModLoaderTypes loaders)
 Net::RPC::Spec<ModPlatform::IndexedPack> FlameAPI::getProject(const QString& id) const
 {
     // https://docs.curseforge.com/rest-api/#get-mod
-    return { { .url = QUrl(BuildConfig.FLAME_BASE_URL + "/mods/" + id) }, [id](const auto& response) -> Result<ModPlatform::IndexedPack> {
+    return { { .url = QUrl(FlameAPI::baseUrl() + "/mods/" + id) }, [id](const auto& response) -> Result<ModPlatform::IndexedPack> {
                 ModPlatform::IndexedPack pack = { .addonId = id };
                 TRY(Json::requireObject(response)
                         .and_then([](const auto& v) { return Json::requireObject(v, "data"); })
@@ -229,7 +237,7 @@ Net::RPC::Spec<ModPlatform::IndexedPack> FlameAPI::getProject(const QString& id)
 std::optional<Net::RPC::Spec<bool>> FlameAPI::getProjectExtra(ModPlatform::IndexedPack& pack) const
 {
     // https://docs.curseforge.com/rest-api/#get-mod-description
-    auto url = QString(BuildConfig.FLAME_BASE_URL + "/mods/%1/description").arg(pack.addonId.toString());
+    auto url = QString(FlameAPI::baseUrl() + "/mods/%1/description").arg(pack.addonId.toString());
     return { { { .url = QUrl(url) }, [&pack](const auto& response) -> Result<bool> {
                   TRY_INTO(auto doc, Json::requireDocument(response, "Flame::ModDescription"))
                   pack.extraData.body = doc.object()["data"].toString();
@@ -266,7 +274,7 @@ Net::RPC::Spec<QList<ModPlatform::IndexedPack>> FlameAPI::searchProjects(const S
 std::optional<QString> FlameAPI::getDependencyURL(const DependencySearchArgs& args) const
 {
     auto addonId = args.dependency.addonId.toString();
-    auto url = QString(BuildConfig.FLAME_BASE_URL + "/mods/%1/files?pageSize=10000&gameVersion=%2").arg(addonId, args.mcVersion.toString());
+    auto url = QString(FlameAPI::baseUrl() + "/mods/%1/files?pageSize=10000&gameVersion=%2").arg(addonId, args.mcVersion.toString());
     if ((args.loader != 0U) && ModPlatform::hasSingleModLoaderSelected(args.loader)) {
         int mappedModLoader = getMappedModLoader(static_cast<ModPlatform::ModLoaderType>(static_cast<int>(args.loader)));
         url += QString("&modLoaderType=%1").arg(mappedModLoader);
@@ -302,7 +310,7 @@ QUrl FlameAPI::searchProjectsURL(const SearchArgs& args)
         getArguments.append(QString("gameVersion=%1").arg(args.versions.value().front().toString()));
     }
 
-    return BuildConfig.FLAME_BASE_URL + "/mods/search?gameId=432&" + getArguments.join('&');
+    return FlameAPI::baseUrl() + "/mods/search?gameId=432&" + getArguments.join('&');
 }
 
 ModPlatform::ResourceType FlameAPI::getResourceType(int classId)
@@ -318,7 +326,7 @@ ModPlatform::ResourceType FlameAPI::getResourceType(int classId)
 std::optional<QString> FlameAPI::getVersionsURL(const VersionSearchArgs& args) const
 {
     auto addonId = args.pack->addonId.toString();
-    QString url = QString(BuildConfig.FLAME_BASE_URL + "/mods/%1/files?pageSize=10000").arg(addonId);
+    QString url = QString(FlameAPI::baseUrl() + "/mods/%1/files?pageSize=10000").arg(addonId);
 
     if (args.mcVersions.has_value()) {
         url += QString("&gameVersion=%1").arg(args.mcVersions.value().front().toString());
@@ -336,7 +344,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getCategories(ModPlatform::ResourceT
 {
     auto netJob = makeShared<NetJob>(QString("Flame::GetCategories"), APPLICATION->network());
     auto [action, response] = Net::ApiRequest::makeByteArray(
-        QUrl(QString(BuildConfig.FLAME_BASE_URL + "/categories?gameId=432&classId=%1").arg(getClassId(type))));
+        QUrl(QString(FlameAPI::baseUrl() + "/categories?gameId=432&classId=%1").arg(getClassId(type))));
     netJob->addNetAction(action);
     QObject::connect(netJob.get(), &Task::failed, netJob.get(),
                      [](const QString& msg) { qDebug() << "Flame failed to get categories:" << msg; });

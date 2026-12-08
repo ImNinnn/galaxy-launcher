@@ -57,6 +57,10 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
     virtual ~InstanceWindow() = default;
 
     bool selectPage(QString pageId) override;
+    /** Galaxy: the pages, for the main window's navigation. */
+    PageContainer* container() const { return m_container; }
+    /** Galaxy: hides the Help, Launch, Kill and Close row (the main window's modal has Play, Stop and close). */
+    void hideButtonRow();
     BasePage* selectedPage() const override;
     void refreshContainer() override;
 
@@ -89,6 +93,8 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
     bool m_doNotSave = false;
     bool m_restartQueued = false;
     PageContainer* m_container = nullptr;
+    bool m_buttonRowHidden = false;
+    QPushButton* m_helpButton = nullptr;
     QPushButton* m_closeButton = nullptr;
     QToolButton* m_launchButton = nullptr;
     QPushButton* m_restartButton = nullptr;

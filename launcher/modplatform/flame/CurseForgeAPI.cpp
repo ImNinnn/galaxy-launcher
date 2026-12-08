@@ -92,7 +92,7 @@ QUrl CurseForgeAPI::searchUrl(const SearchArgs& args)
     if (args.versions.has_value() && !args.versions->empty()) {
         query.addQueryItem("gameVersion", args.versions->front().toString());
     }
-    QUrl url(BuildConfig.FLAME_BASE_URL + "/mods/search");
+    QUrl url(FlameAPI::baseUrl() + "/mods/search");
     // Encode everything that is not plain: spaces, '+', '&', '[' and ']' must reach CurseForge as typed.
     QString encoded;
     for (const auto& [key, value] : query.queryItems(QUrl::FullyDecoded)) {

@@ -6,5 +6,13 @@
         <file>dot.svg</file>
         <file>gravity-studios.png</file>
         <file>login-callback.html</file>
+        <file>switch-off.svg</file>
+        <file>switch-on.svg</file>
+        <file>switch-off-disabled.svg</file>
+        <file>switch-on-disabled.svg</file>
+        <file>orbit-switch-off.svg</file>
+        <file>orbit-switch-on.svg</file>
+        <file>orbit-switch-off-disabled.svg</file>
+        <file>orbit-switch-on-disabled.svg</file>
     </qresource>
 </RCC>

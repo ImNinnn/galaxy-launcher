@@ -197,7 +197,7 @@ bool orbit()
 
 QString launcherName()
 {
-    return s_orbit ? QStringLiteral("Orbit Launcher") : BuildConfig.LAUNCHER_DISPLAYNAME;
+    return BuildConfig.LAUNCHER_DISPLAYNAME;  // the Orbit theme changes the look, never the name
 }
 
 QIcon logo()

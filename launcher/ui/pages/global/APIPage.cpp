@@ -150,9 +150,10 @@ void APIPage::loadSettings()
     ui->legacyFMLLibsURL->setText(fmlLibsURL);
     QString flameKey = s->get("FlameKeyOverride").toString();
     ui->flameKey->setText(flameKey);
-    // Galaxy Launcher: CurseForge needs an API key (none is built in); Discover shows CurseForge once one is set.
-    ui->flameKey->setPlaceholderText(tr("Paste your CurseForge API key"));
-    ui->label_10->setText(tr("CurseForge appears in Discover once a key is set. Get one at console.curseforge.com."));
+    // Galaxy Launcher: without a key, CurseForge goes through Orbit Cloud (FlameAPI::baseUrl()).
+    ui->flameKey->setPlaceholderText(tr("Optional: your own CurseForge API key"));
+    ui->label_10->setText(tr("Without a key, CurseForge works through Orbit Cloud, which adds Gravity Studios' key. "
+                             "With your own key (console.curseforge.com), Galaxy asks CurseForge directly."));
     ui->FallbackMRBlockedMods->hide();
     QString modrinthToken = s->get("ModrinthToken").toString();
     ui->modrinthToken->setText(modrinthToken);

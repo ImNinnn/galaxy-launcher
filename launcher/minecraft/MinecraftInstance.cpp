@@ -36,6 +36,8 @@
  */
 
 #include "MinecraftInstance.h"
+
+#include <QCoreApplication>
 #include "Application.h"
 #include "BuildConfig.h"
 #include "Json.h"
@@ -686,6 +688,9 @@ QMap<QString, QString> MinecraftInstance::getVariables()
     out.insert("INST_MC_DIR", QDir::toNativeSeparators(QDir(gameRoot()).absolutePath()));
     out.insert("INST_JAVA", QDir::toNativeSeparators(QDir(settings()->get("JavaPath").toString()).absolutePath()));
     out.insert("INST_JAVA_ARGS", javaArguments().join(' '));
+    // Galaxy: the launcher itself, so the game can ask it to start the instance again (Orbit's restart:
+    // "<launcher> --launch <INST_ID> --relaunch [--server <address> | --world <folder>]").
+    out.insert("GALAXY_LAUNCHER", QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
     out.insert("NO_COLOR", "1");
 #ifdef Q_OS_MACOS
     // get library for Steam overlay support

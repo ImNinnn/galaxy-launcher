@@ -70,6 +70,8 @@ class NewInstanceDialog : public QDialog, public BasePageProvider {
 
     /** Shows the given page first, e.g. "import". */
     void selectPage(const QString& pageId);
+    /** Galaxy: the pages, to show them without their list (New profile's modpack browsers). */
+    PageContainer* container() const { return m_container; }
 
     QString dialogTitle() override;
     QList<BasePage*> getPages() override;

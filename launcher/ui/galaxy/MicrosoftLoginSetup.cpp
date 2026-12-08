@@ -27,6 +27,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "ui/galaxy/GalaxyModal.h"
 #include "Application.h"
 #include "DesktopServices.h"
 #include "settings/SettingsObject.h"
@@ -110,6 +111,7 @@ bool ensureClientId(QWidget* parent)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
+    GalaxyModal::host(&dialog);
     if (dialog.exec() != QDialog::Accepted) {
         return false;
     }

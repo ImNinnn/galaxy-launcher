@@ -50,6 +50,7 @@ inline const QString EmptyCategories = QStringLiteral("GalaxyEmptyCategories"); 
 inline const QString SidebarOrder = QStringLiteral("GalaxySidebarOrder");  // QString: JSON array, top level sidebar items ("p:<id>", "c:<name>")
 inline const QString SystemNotifications = QStringLiteral("GalaxySystemNotifications");  // bool: desktop notifications in the background
 inline const QString ZoomButtons = QStringLiteral("GalaxyZoomButtons");                  // bool: + and − buttons at the bottom left
+inline const QString Constellations = QStringLiteral("GalaxyConstellations");            // bool: link mods to their dependencies
 inline const QString ResetViewButton = QStringLiteral("GalaxyResetViewButton");          // bool: a reset view button at the bottom left
 
 /** Per-instance setting (stored in instance.cfg) holding the sun color as #RRGGBB, or empty for the default. */

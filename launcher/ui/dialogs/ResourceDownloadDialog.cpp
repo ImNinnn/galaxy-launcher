@@ -299,12 +299,11 @@ void ResourceDownloadDialog::removeResource(const QString& packName)
 
 void ResourceDownloadDialog::setButtonStatus()
 {
-    auto selected = false;
-    for (auto* page : m_container->getPages()) {
-        auto* res = static_cast<ResourcePage*>(page);
-        selected = selected || res->hasSelectedPacks();
-    }
-    m_buttons.button(QDialogButtonBox::Ok)->setEnabled(selected);
+    // Galaxy: the button says how many projects are selected (the review step still comes before installing).
+    const auto count = static_cast<int>(getTasks().size());
+    auto* ok = m_buttons.button(QDialogButtonBox::Ok);
+    ok->setEnabled(count > 0);
+    ok->setText(count > 0 ? tr("Install %n project(s)…", "", count) : tr("Review and confirm"));
 }
 
 QList<ResourceDownloadDialog::DownloadTaskPtr> ResourceDownloadDialog::getTasks()

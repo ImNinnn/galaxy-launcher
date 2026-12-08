@@ -369,7 +369,12 @@ ModDetails ReadFabricModInfo(const QByteArray& contents)
             if (depends.isObject()) {
                 auto obj = depends.toObject();
                 for (auto key : obj.keys()) {
-                    if (key != "fabricloader" && key != "minecraft" && !key.startsWith("fabric-")) {
+                    // Galaxy Launcher: Fabric API's modules ("fabric-networking-api-v1"...) and its old ID count as
+                    // Fabric API itself, so constellations and "required by" link to the Fabric API jar.
+                    if (key == "fabric" || key.startsWith("fabric-")) {
+                        key = QStringLiteral("fabric-api");
+                    }
+                    if (key != "fabricloader" && key != "minecraft" && key != "java" && !details.dependencies.contains(key)) {
                         details.dependencies.append(key);
                     }
                 }

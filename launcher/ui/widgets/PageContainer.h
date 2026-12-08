@@ -91,6 +91,8 @@ class PageContainer : public QWidget, public BasePageContainer {
     void changeEvent(QEvent*) override;
 
     void hidePageList() { m_pageList->hide(); }
+    /** Galaxy: the page's name above it is hidden (the Galaxy navigation shows which page is open). */
+    void hideHeader() { m_header->hide(); }
 
    private:
     void createUI();

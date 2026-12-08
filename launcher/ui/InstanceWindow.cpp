@@ -69,7 +69,8 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
     // Add page container
     {
         auto provider = std::make_shared<InstancePageProvider>(m_instance);
-        m_container = new PageContainer(provider.get(), "console", this);
+        // Galaxy: inside the main window, a profile opens on its version and loader (the log has its own entry).
+        m_container = new PageContainer(provider.get(), parent ? "version" : "console", this);
         m_container->setParentContainer(this);
         setCentralWidget(m_container);
         setContentsMargins(0, 0, 0, 0);
@@ -82,6 +83,7 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
         horizontalLayout->setContentsMargins(0, 0, 6, 6);
 
         auto btnHelp = new QPushButton(this);
+        m_helpButton = btnHelp;
         btnHelp->setText(tr("Help"));
         horizontalLayout->addWidget(btnHelp);
         connect(btnHelp, &QPushButton::clicked, m_container, &PageContainer::help);
@@ -162,9 +164,22 @@ void InstanceWindow::on_instanceStatusChanged(BaseInstance::Status, BaseInstance
     }
 }
 
+void InstanceWindow::hideButtonRow()
+{
+    m_buttonRowHidden = true;
+    for (QWidget* button : std::initializer_list<QWidget*>{ m_helpButton, m_launchButton, m_restartButton, m_killButton, m_closeButton }) {
+        if (button) {
+            button->hide();
+        }
+    }
+}
+
 void InstanceWindow::updateButtons()
 {
     const bool running = m_instance->isRunning();
+    if (m_buttonRowHidden) {
+        return;
+    }
 
     m_launchButton->setVisible(!running);
     m_restartButton->setVisible(running);

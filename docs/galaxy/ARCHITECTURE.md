@@ -27,20 +27,22 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
 | `GalaxyLayout` | Pure geometry: size curves, orbit packing, galaxy spiral. Unit tested in `tests/GalaxyLayout_test.cpp`. |
 | `SystemContent` | Live snapshot of one profile's content, read from Prism's resource models while the system is open. |
 | `CelestialBody` | The snapshot record (name, file, size, enabled, source metadata, model pointer). |
+| Constellations | `GalaxyView::constellationLinks()`: in a system, a dashed line from each mod to each installed mod it declares as a dependency (`CelestialBody::modId`/`dependencies`, from the mod's own metadata); hovering a planet lights its links, and its tooltip lists *Needs* and *Needed by*. Settings › Galaxy › Constellations (`GalaxyConstellations`, on by default). |
 | `CelestialPainter` | Procedural drawing: shaded spheres lit from the sun, sun corona, rings, orbits, star field. |
 | `ProjectActions` | Context menus and operations on installed content, delegating to Prism's models and dialogs. |
-| `DiscoverWindow` | Non-modal "Discover" window: one tab per content type, each hosting Prism's `ResourceDownloadDialog` embedded as a widget (providers, search, filters, versions, dependencies, review), plus a profile picker. |
+| `DiscoverWindow` | "Discover", over the main window: one navigation entry per content type, each hosting Prism's `ResourceDownloadDialog` embedded as a widget (providers as buttons, search, filters, versions, dependencies, review), plus a profile picker. |
+| `ModDetailsWindow` | A body's details over the main window: the project's description from its source beside the installed file and its actions. |
 | `ModCategories` | What each mod is for (library, optimization, content, quality of life), from its Modrinth categories, for the planet colors (`CelestialPainter::styleForMod`). Files are found by Prism's project ID or by SHA-1 (`ModrinthAPI::currentVersions`, then `getProjects`), in batches of up to 100, and saved to `cache/galaxy-mod-kinds.json` keyed by file name and size; unknown files are asked about again after two weeks, failures back off from 10 minutes to 6 hours. |
 | `ProfileOrganizer` | The user's profile order (dragged in the sidebar), the order of the sidebar's top level (`GalaxySidebarOrder`: profiles outside categories and categories, freely mixed) and categories created before any profile is in them, stored as Galaxy settings (`GalaxyProfileOrder`, `GalaxyEmptyCategories`, JSON arrays); the *New category* dialog. The sidebar and the galaxy sort profiles with `sort()`. |
 | `Notifications`, `NotificationArea` | Notifications: a list with progress, actions and timeouts (`track()` follows a task, `waitFor()` replaces a progress window), shown as cards at the top right of the main column that slide in and out (`QPropertyAnimation`; the area is masked to its cards). Ones marked `system` also go to the desktop while the launcher is not active: the notification portal in the Flatpak, `org.freedesktop.Notifications` on other Linux systems, a temporary tray icon elsewhere; never from the developer tour. |
 | `UpdateChecker` | Background Modrinth update checks (Prism's `ModrinthCheckUpdate`) when a profile is opened, once its folders have loaded; includes files with locked updates (modpack content). Marks content in the galaxy and, through a hook in `ResourceFolderModel::ProxyModel`, in Prism's list pages. Keeps each update's ready download task (`updatesFor()`), valid while the file is unchanged. |
 | `LauncherUpdate` | Startup check of the GitHub releases (`BuildConfig.GALAXY_RELEASES_REPO`, previews included) against `BuildConfig.GALAXY_VERSION`; the main window shows a red arrow and `show()` explains the update. Galaxy Launcher's version is separate from the Prism Launcher version it is built on. |
 | `UpdatesDialog` | Every update of a profile with changelogs; `ProjectActions::updateAll()` runs the chosen download tasks together and re-disables files that were disabled. |
-| `DiscordPresence` | Discord Rich Presence over Discord's local IPC socket (handshake, `SET_ACTIVITY`, reconnects). While the playing profile has a Rich Presence mod (`isRichPresenceModFile()`, by file name), it clears its activity so the mod's shows. |
+| `DiscordPresence` | Discord Rich Presence over Discord's local IPC socket (handshake, `SET_ACTIVITY`, reconnects). While the playing profile has a Rich Presence mod (`isRichPresenceModFile()`, by file name), it clears its activity so the mod's shows. While a running profile has Orbit (`isOrbitModFile()`), it closes its Discord connection entirely, so Orbit's status shows, and connects again when that game stops. |
 | `MicrosoftLoginSetup` | Explains how to get a Microsoft application (client) ID and stores it in Prism's `MSAClientIDOverride` setting. |
 | `SunColor` | Per-profile sun colors (stored in `instance.cfg` as `GalaxySunColor`) and the color picker. |
 | `GalaxySidebar`, `GalaxyTopBar`, `GalaxySearchBar` | Window chrome. Top bar buttons are bound to MainWindow's existing `QAction`s. The sidebar's `SidebarCategoryModel` lists profiles under a header per category (Prism's instance groups and their collapsed state); it keeps its own selection model in step with Prism's, and its drag and drop (`dropMimeData`) reorders profiles and moves them between categories. |
-| `ProfileContentsPanel` | List view: Prism's own Mods / Resource Packs / Shader Packs / Data Packs pages for the selected profile. |
+| `ProfileContentsPanel` | List view: Prism's own Mods / Resource Packs / Shader Packs / Data Packs pages for the selected profile, in a card with the profile's icon, name and version and the pages as pill buttons. |
 | `GalaxySettings` | Setting keys; registered in `Application.cpp`. |
 | `ui/themes/GalaxyTheme` | The default "space purple" theme (other Prism themes remain selectable). |
 | `ui/themes/OrbitTheme` | The Orbit theme: Orbit Cosmetics' grey, black and red, for dialogs and pages (colors and square shapes only), plus the main window's Orbit chrome. |
@@ -60,6 +62,12 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
 * `ExternalResourcesPage` (list view and instance window pages): `applyGalaxyActions()` trims the toolbar (no update
   checks or locks), adds *Update* and *Update All*, and right-clicking one project shows `ProjectActions`' menu.
 * `BaseInstance` registers the cosmetic `GalaxySunColor` setting.
+* `LocalModParseTask`: a Fabric mod's `fabric-*` dependencies (Fabric API's modules) and `fabric` count as
+  `fabric-api` instead of being dropped, so constellations and "required by" reach the Fabric API jar.
+* CurseForge without a key of one's own goes through Orbit Cloud (`FlameAPI::baseUrl()`:
+  `BuildConfig.GALAXY_CURSEFORGE_PROXY_URL`, which adds Gravity Studios' key on the server); with a key, Galaxy asks
+  CurseForge directly. CurseForge is therefore always available (`Application::SupportsFlame`). Fingerprint lookups use
+  `/fingerprints/432`, the form the proxy passes on.
 * `NewInstanceDialog::selectPage()` so "Import profile" opens on the import page.
 * CurseForge: `CurseForgeAPI` (a subclass of Prism's `FlameAPI`, which is no longer `final`) replaces the search
   and the sortings; the CurseForge pages use it. The CurseForge export and the `curseforge://` handler stay hidden.
@@ -101,12 +109,39 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
   the session's play time, crashed or failed with *Show log*) instead of opening the log window.
 * `ProgressDialog::execWithTask()`: once the main window shows notifications, it calls `Notifications::waitFor()`
   instead of opening (same blocking call and result), so every progress window becomes a notification.
-* Settings and profile windows are pages of the main window: `Application::ShowGlobalSettings()` calls
-  `MainWindow::showSettingsPanel()` (a `PageContainer` with the settings pages, applied on *Done*, Back or leaving),
-  and `Application::showInstanceWindow()` creates the `InstanceWindow` as a child of `MainWindow::instanceHost()`
-  (`Qt::Widget`, property `galaxyEmbedded`, not counted as an open window). While a dialog is open over the main
-  window they still open as windows. Closing the main window closes (and saves) them first.
-* `DiscoverWindow::setHost()`: Discover opens in a splitter beside the views (`m_discoverSplit`) instead of a window.
+* Settings, profile windows, New profile, Discover and mod details are windows inside the main window
+  (`GalaxyModal`, like Modrinth's): the window below the top bar is dimmed behind a rounded card with a title, a close
+  button and a sectioned navigation (`GalaxyNav`); Escape, the close button or a click outside close it.
+  `GalaxyModal::styleSheet()` restyles Prism's pages inside (group boxes as cards, switches, rounded fields, toolbar
+  actions as buttons; pixel art with Orbit); `markUntitledGroups()` lets untitled group boxes (Prism's plain frames)
+  drop the room for a heading. `GalaxyPages::attach()` replaces a `PageContainer`'s page list with the navigation
+  (`PageContainer::hideHeader()`).
+  * Settings (`MainWindow::showSettingsPanel()`): applied when closed. Its Accounts entry shows `AccountsWindow`
+    (accounts with their heads, add Microsoft or offline, default/refresh/remove, Prism's `SkinManageDialog` embedded,
+    its buttons in two rows) instead of Prism's list; the accounts menu's *Manage accounts* opens it (*Manage skins*
+    is gone: it opened the same page).
+  * Profile windows: `Application::showInstanceWindow()` creates the `InstanceWindow` in a hidden holder
+    (`MainWindow::instanceHost()`), then `showInstancePanel()` shows it in a modal with the profile's icon, version,
+    loader and Play/Stop (`InstanceWindow::hideButtonRow()`); it opens on Version.
+  * New profile (`NewProfileWindow`): Minecraft version, loader in one click with its recommended version, Import;
+    it hands Prism's `VanillaCreationTask` / `InstanceImportTask` to `instanceFromInstanceTask()`. The modpack
+    browsers (Modrinth, CurseForge, ATLauncher, FTB, Technic, FTB app, FTB Legacy) are Prism's `NewInstanceDialog`
+    embedded as a page, its page list replaced by the navigation (`NewInstanceDialog::container()`).
+  * Discover (`DiscoverWindow`): the content types in the navigation, the sources as buttons before *Install into*,
+    then Prism's `ResourceDownloadDialog` (`container()`); the confirm button counts the selected projects. The
+    profile pages' *Download* buttons for mods, resource packs and shaders open it too.
+  * Mod details (`ModDetailsWindow`, from a body's *View details*): the project's description from its source
+    (`ResourceAPI::getProjectTask()` with the extra data, rendered as Discover's `ResourcePage` does) beside what is
+    installed and the body's actions; without metadata, the file's own description. Bodies carry `projectId` and
+    `source` for it.
+  * Every other Prism dialog opened from Galaxy (copy, export, icons, shortcut, news, sun color, mod loader, updates,
+    version changes, Microsoft sign-in, offline name, launcher update, files and links handed to the launcher) goes
+    through `GalaxyModal::host()`: the dialog becomes the card's contents (over the whole window, top bar included,
+    since callers may wait in `exec()`), and is given back to its parent, hidden, when it finishes. Message boxes stay
+    system dialogs. The card is sized from the dialog measured in the card's style.
+  * About stays a window of its own, in the cards' style.
+  While a real dialog is open over the main window, these open as Prism's windows. Closing the main window closes
+  (and saves) them first.
 * `PrintInstanceInfo` (a launch step) gathers the hardware lines on a worker thread and probes the GPU (`lspci`) once
   per session; it blocked the UI for about a second at every launch. `LaunchTask` logs each step's name (debug).
 * `MainWindow`: no status bar (`setStatusBarVisibility()` always hides it); play time is in the galaxy's tooltips.
@@ -224,11 +259,8 @@ every theme, so it survives restarts; Galaxy stays the default. Switching applie
 * **Navigation buttons** follow the Orbit mod's update window: minimize is a short line, close turns `#C21E1E`
   when hovered. Notifications follow its social popups: a bevelled panel, a 2 px bar in the kind's color (red,
   green, yellow), the kind's pixel icon, a white title and grey text.
-* **Name**: with Orbit, the user sees "Orbit Launcher": the top bar, window titles (`applicationDisplayName`),
-  the update dialogs (About stays Galaxy Launcher's), the help menu, settings texts, desktop notifications and Discord Rich Presence
-  (its hover text and large image; the Discord application itself keeps its name). Only text shown to the user
-  changes (`GalaxyLook::launcherName()`); the application, its ID, data folder, packages, logs and paths stay
-  Galaxy Launcher.
+* **Name**: the Orbit theme changes only the look. Window titles, the top bar, dialogs and Discord Rich Presence
+  always say Galaxy Launcher (`GalaxyLook::launcherName()`) and show Galaxy's icon in Discord.
 
 ## Black hole, galactic rotation and the nebula
 
@@ -298,6 +330,16 @@ accounts, Java, errors and prompts. Only if Prism accepted the launch does `Gala
 (1.6 s: the sun brightens, bodies are pulled in with trails, the sun flashes, the system reassembles). With
 *Reduce motion* it is a short sun pulse; it can be turned off. The animation never touches files and never delays or
 gates the launch; if launching fails, Prism's error dialogs appear and the galaxy is already back to normal.
+
+## Restarting the game (Orbit)
+
+A game can ask Galaxy to start it again (Orbit does after installing mods or an update of itself): the game gets
+`GALAXY_LAUNCHER` (the launcher's program) with Prism's `INST_ID`, runs `<launcher> --launch <INST_ID> --relaunch`
+(`--server`/`--world` to come back where it was) and quits. The running launcher gets a `relaunch` message: it waits
+for the instance to stop running (up to 2 minutes), then launches it again with the launch mode actually used
+(demo stays demo), the same account and offline name (`LaunchController` getters). Other Prism-family launchers have
+no `--relaunch`: Orbit's helper waits for the game to exit and runs their plain `--launch`.
+`./dev.sh launch-test` with `GALAXY_DEV_EXPECT_RELAUNCH=1` waits for such a relaunch before finishing.
 
 ## Developer workflow
 

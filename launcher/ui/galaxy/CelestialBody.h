@@ -64,8 +64,12 @@ struct CelestialBody {
     QString provider;    ///< "Modrinth" when Prism has download metadata for the file; empty otherwise.
     QString projectUrl;  ///< Source platform page, built only from the project ID in Prism's metadata.
     QString modrinthId;  ///< Modrinth project ID from Prism's metadata; empty when unknown.
+    QString projectId;   ///< The project's ID on its source platform (Prism's metadata); empty when unknown.
+    int source = -1;     ///< The source platform (ModPlatform::ResourceProvider) of projectId; -1 when unknown.
     ModKind modKind = ModKind::Unknown;
     QString homepage;    ///< A homepage declared inside the file itself (e.g. fabric.mod.json), if any.
+    QString modId;              ///< The mod's own ID (fabric.mod.json, mods.toml...); empty for other content.
+    QStringList dependencies;   ///< Mod IDs this mod declares it needs (constellations link them).
 
     qint64 bytes = -1;  ///< On-disk size; -1 when it cannot be measured (yet).
     bool isFolder = false;

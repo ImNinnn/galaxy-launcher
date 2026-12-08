@@ -33,6 +33,7 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+#include "ui/galaxy/GalaxyModal.h"
 #include "Application.h"
 #include "BuildConfig.h"
 #include "DesktopServices.h"
@@ -158,5 +159,6 @@ void LauncherUpdate::show(QWidget* parent, const Release& release)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
+    GalaxyModal::host(&dialog);
     dialog.exec();
 }

@@ -34,6 +34,7 @@
 #include <QPushButton>
 #include <QRadialGradient>
 #include <QScopeGuard>
+#include <QSet>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -525,6 +526,7 @@ void GalaxyView::reloadSettings()
     m_reducedMotion = s->get(GalaxySettings::ReducedMotion).toBool();
     m_orbitAnimation = s->get(GalaxySettings::OrbitAnimation).toBool();
     m_showOrbits = s->get(GalaxySettings::ShowOrbits).toBool();
+    m_constellations = s->get(GalaxySettings::Constellations).toBool();
     m_categoryOutlines = s->get(GalaxySettings::CategoryOutlines).toBool();
     if (m_viewButtons) {
         const bool zoom = s->get(GalaxySettings::ZoomButtons).toBool();
@@ -2794,6 +2796,37 @@ void GalaxyView::paintSystemLayer(QPainter& p, qreal alpha, QPointF origin, qrea
         }
     }
 
+    // Constellations: a faint line from each mod to each installed mod it depends on. Hovering a planet lights its
+    // own links (what it needs and what needs it) and dims the others.
+    if (m_constellations && !launchMotion && nebulaAmount < 0.01) {
+        const int hovered = m_hover.type == HitType::Body ? m_hover.index : -1;
+        QColor color = GalaxyLook::accent();
+        p.save();
+        p.setBrush(Qt::NoBrush);
+        for (const auto& [from, to] : constellationLinks()) {
+            if (!placed[from].visible || !placed[to].visible) {
+                continue;
+            }
+            const bool lit = hovered == from || hovered == to;
+            const qreal strength = (hovered < 0 ? 0.32 : lit ? 0.85 : 0.1) * std::min(placed[from].alpha, placed[to].alpha);
+            color.setAlphaF(std::clamp(strength, 0.0, 1.0));
+            QPen pen(color, lit ? 1.6 : 1.0, lit ? Qt::SolidLine : Qt::DashLine, Qt::RoundCap);
+            pen.setCosmetic(true);
+            p.setPen(pen);
+            p.drawLine(placed[from].screen, placed[to].screen);
+            // A small star where the line meets the dependency.
+            p.setPen(Qt::NoPen);
+            p.setBrush(color);
+            const QPointF dir = placed[from].screen - placed[to].screen;
+            const qreal length = std::hypot(dir.x(), dir.y());
+            if (length > placed[to].r + 6) {
+                p.drawEllipse(placed[to].screen + dir / length * (placed[to].r + 3), lit ? 2.2 : 1.5, lit ? 2.2 : 1.5);
+            }
+            p.setBrush(Qt::NoBrush);
+        }
+        p.restore();
+    }
+
     // Contact shadows on the table below the orbit plane.
     if (q >= 2 && !transitioning) {
         for (int n = 0; n < m_layout.nodes.size(); n++) {
@@ -3104,6 +3137,40 @@ void GalaxyView::paintSystemLayer(QPainter& p, qreal alpha, QPointF origin, qrea
     p.restore();
 }
 
+QList<std::pair<int, int>> GalaxyView::constellationLinks() const
+{
+    // Mod IDs every loader provides: never drawn (they would link every mod to the base game).
+    static const QSet<QString> ignored{ QStringLiteral("minecraft"), QStringLiteral("java"), QStringLiteral("fabricloader"),
+                                        QStringLiteral("quilt_loader"), QStringLiteral("forge"), QStringLiteral("neoforge") };
+    QHash<QString, int> planetOf;
+    for (int n = 0; n < m_layout.nodes.size(); n++) {
+        const auto& node = m_layout.nodes[n];
+        if (node.role != GalaxyLayout::Node::Role::Planet || node.body < 0 || node.body >= m_bodies.size()) {
+            continue;
+        }
+        const auto& body = m_bodies[node.body];
+        if (body.kind == CelestialBody::Kind::Mod && !body.modId.isEmpty()) {
+            planetOf.insert(body.modId, n);
+        }
+    }
+    QList<std::pair<int, int>> links;
+    for (int n = 0; n < m_layout.nodes.size(); n++) {
+        const auto& node = m_layout.nodes[n];
+        if (node.role != GalaxyLayout::Node::Role::Planet || node.body < 0 || node.body >= m_bodies.size()) {
+            continue;
+        }
+        for (const auto& dependency : m_bodies[node.body].dependencies) {
+            if (ignored.contains(dependency)) {
+                continue;
+            }
+            if (const int to = planetOf.value(dependency, -1); to >= 0 && to != n) {
+                links.append({ n, to });
+            }
+        }
+    }
+    return links;
+}
+
 void GalaxyView::drawCachedSphere(QPainter& p,
                                   QPointF center,
                                   qreal radius,
@@ -3256,6 +3323,23 @@ void GalaxyView::paintTooltip(QPainter& p)
             }
             lines << (body.hasMetadata ? tr("Source: %1").arg(body.provider) : tr("Local file (no source platform metadata)"));
             lines << (body.bytes >= 0 ? humanSize(body.bytes) : tr("Size unknown (shown at a default size)"));
+            if (m_constellations && body.kind == CelestialBody::Kind::Mod) {
+                QStringList needs;
+                QStringList neededBy;
+                for (const auto& [from, to] : constellationLinks()) {
+                    if (from == hit.index) {
+                        needs << m_bodies[m_layout.nodes[to].body].name;
+                    } else if (to == hit.index) {
+                        neededBy << m_bodies[m_layout.nodes[from].body].name;
+                    }
+                }
+                if (!needs.isEmpty()) {
+                    lines << tr("Needs: %1").arg(needs.join(", "));
+                }
+                if (!neededBy.isEmpty()) {
+                    lines << tr("Needed by: %1").arg(neededBy.join(", "));
+                }
+            }
             if (body.updateAvailable) {
                 lines << tr("⬆ Update available: %1").arg(body.latestVersion.isEmpty() ? tr("newer version") : body.latestVersion);
             }

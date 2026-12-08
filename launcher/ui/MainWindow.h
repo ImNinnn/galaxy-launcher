@@ -41,6 +41,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QProcess>
 #include <QTimer>
 #include <QUrl>
@@ -71,6 +72,7 @@ class MainWindow;
 }
 class PageContainer;
 class InstanceWindow;
+class GalaxyModal;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -312,7 +314,17 @@ class MainWindow : public QMainWindow {
     QSplitter* m_discoverSplit = nullptr;       ///< The views, and Discover beside them when it is open.
     QWidget* m_settingsPanel = nullptr;         ///< The settings page while it is open.
     PageContainer* m_settingsContainer = nullptr;
-    QStackedWidget* m_instancePanels = nullptr;  ///< Profile windows opened inside the main window.
+    QStackedWidget* m_instancePanels = nullptr;  ///< Hidden parent of profile windows until their modal shows them.
+    GalaxyModal* m_instanceModal = nullptr;  ///< The modal showing a profile window, while one is open.
+    QPointer<InstanceWindow> m_instanceShown;      ///< The profile window in m_instanceModal.
+    QPointer<class AccountsWindow> m_settingsAccounts;  ///< Settings › Accounts, while settings are open.
+    QPointer<GalaxyModal> m_otherModal;             ///< Accounts or New profile, while one is open.
+    /** The profile window shown over the main window, if any. */
+    InstanceWindow* shownInstanceWindow() const;
+    /** Galaxy's New profile window (NewProfileWindow) over the main window, on "create" or "import". */
+    void showNewProfile(const QString& category, const QString& page);
+    /** Galaxy's Accounts window (AccountsWindow, with skins) over the main window, on @p accountId or the default. */
+    void showAccounts(const QString& accountId = QString());
     QAction* m_actionSunColor = nullptr;
     QAction* m_actionProfileMenu = nullptr;
     QAction* m_actionDiscover = nullptr;

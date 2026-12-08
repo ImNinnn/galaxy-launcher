@@ -17,7 +17,11 @@
 
 #include "ProfileContentsPanel.h"
 
+#include <QButtonGroup>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include "Application.h"
@@ -30,6 +34,10 @@
 #include "ui/pages/instance/ShaderPackPage.h"
 #include "ui/pages/instance/TexturePackPage.h"
 #include "ui/widgets/PageContainer.h"
+#include "icons/IconList.h"
+#include "ui/galaxy/GalaxyLook.h"
+#include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/SystemContent.h"
 
 #include <QTimer>
 
@@ -65,14 +73,44 @@ class ContentPageProvider : public BasePageProvider {
 ProfileContentsPanel::ProfileContentsPanel(QWidget* parent) : QWidget(parent)
 {
     setObjectName("galaxyContentsPanel");
-    m_layout = new QVBoxLayout(this);
-    m_layout->setContentsMargins(8, 8, 8, 8);
-    m_layout->setSpacing(6);
-    m_header = new QLabel(this);
-    m_header->setObjectName("galaxyPanelHeader");
-    m_layout->addWidget(m_header);
-    m_placeholder = new QLabel(tr("Select a profile to see its installed mods, packs and shaders."), this);
-    m_placeholder->setObjectName("galaxyHint");
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(12, 12, 12, 12);
+
+    // One card, like the windows over the main window: the profile on top, its pages as pills, then the page.
+    m_card = new QFrame(this);
+    m_card->setObjectName("galaxyContentsCard");
+    m_card->setAttribute(Qt::WA_StyledBackground, true);
+    GalaxyLook::onChange(m_card, [this] { m_card->setStyleSheet(GalaxyModal::styleSheet("#galaxyContentsCard")); });
+    outer->addWidget(m_card);
+    m_layout = new QVBoxLayout(m_card);
+    m_layout->setContentsMargins(20, 16, 16, 12);
+    m_layout->setSpacing(10);
+
+    auto* header = new QHBoxLayout;
+    header->setSpacing(12);
+    m_icon = new QLabel(m_card);
+    m_icon->setFixedSize(40, 40);
+    header->addWidget(m_icon);
+    auto* titles = new QVBoxLayout;
+    titles->setSpacing(0);
+    m_title = new QLabel(m_card);
+    m_title->setObjectName("galaxyModalTitle");
+    titles->addWidget(m_title);
+    m_subtitle = new QLabel(m_card);
+    m_subtitle->setObjectName("galaxyModalSubtitle");
+    titles->addWidget(m_subtitle);
+    header->addLayout(titles, 1);
+    m_layout->addLayout(header);
+
+    m_pillRow = new QWidget(m_card);
+    m_pills = new QHBoxLayout(m_pillRow);
+    m_pills->setContentsMargins(0, 0, 0, 0);
+    m_pills->setSpacing(6);
+    m_pillGroup = new QButtonGroup(this);
+    m_layout->addWidget(m_pillRow);
+
+    m_placeholder = new QLabel(tr("Select a profile to see its installed mods, packs and shaders."), m_card);
+    m_placeholder->setObjectName("galaxyModalSubtitle");
     m_placeholder->setAlignment(Qt::AlignCenter);
     m_placeholder->setWordWrap(true);
     m_layout->addWidget(m_placeholder, 1);
@@ -118,12 +156,47 @@ void ProfileContentsPanel::setInstance(MinecraftInstance* instance)
     release();
     m_instance = instance;
     m_placeholder->setVisible(!instance);
-    m_header->setText(instance ? tr("Installed in %1").arg(instance->name()) : tr("Installed content"));
+    while (auto* item = m_pills->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    m_pillRow->setVisible(instance != nullptr);
+    m_title->setText(instance ? instance->name() : tr("Installed content"));
+    m_icon->setVisible(instance != nullptr);
+    m_subtitle->setVisible(instance != nullptr);
     if (!instance) {
         return;
     }
+    m_icon->setPixmap(APPLICATION->icons()->getIcon(instance->iconKey()).pixmap(QSize(40, 40), devicePixelRatioF()));
+    const auto loaders = SystemContent::loaderSummary(instance);
+    const auto version = SystemContent::minecraftVersion(instance);
+    m_subtitle->setText(loaders.isEmpty() ? version : QStringLiteral("%1 · %2").arg(version, loaders));
+
     m_provider = std::make_unique<ContentPageProvider>(instance);
-    m_container = new PageContainer(m_provider.get(), "mods", this);
+    m_container = new PageContainer(m_provider.get(), "mods", m_card);
+    m_container->hidePageList();
+    m_container->hideHeader();
+    GalaxyModal::markUntitledGroups(m_container);
+    for (auto* page : m_container->getPages()) {
+        if (!page->shouldDisplay()) {
+            continue;
+        }
+        auto* pill = new QPushButton(page->icon(), page->displayName(), m_pillRow);
+        pill->setObjectName("galaxySourcePill");
+        pill->setCheckable(true);
+        pill->setCursor(Qt::PointingHandCursor);
+        pill->setChecked(m_container->selectedPage() == page);
+        m_pillGroup->addButton(pill);
+        m_pills->addWidget(pill);
+        connect(pill, &QPushButton::clicked, m_container, [container = m_container, id = page->id()] { container->selectPage(id); });
+    }
+    m_pills->addStretch(1);
+    connect(m_container, &PageContainer::selectedPageChanged, m_pillRow, [this](BasePage*, BasePage* selected) {
+        const auto pills = m_pillRow->findChildren<QPushButton*>();
+        for (auto* pill : pills) {
+            pill->setChecked(selected && pill->text() == selected->displayName());
+        }
+    });
     QTimer::singleShot(1500, this, [instance = QPointer<MinecraftInstance>(instance)] { UpdateChecker::instance()->check(instance); });
     m_layout->addWidget(m_container, 1);
 }

@@ -40,6 +40,10 @@
 #include "Markdown.h"
 #include "StringUtils.h"
 #include "ui_AboutDialog.h"
+#include "ui/galaxy/GalaxyLook.h"
+#include "ui/galaxy/GalaxyModal.h"
+
+#include <algorithm>
 
 #include <net/NetJob.h>
 
@@ -79,6 +83,21 @@ QString getLicenseHtml()
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent), ui(new Ui::AboutDialog)
 {
     ui->setupUi(this);
+
+    // Galaxy: a window of its own, in the look of Galaxy's windows (rounded cards, pill tabs).
+    setAttribute(Qt::WA_StyledBackground, true);
+    ui->title->setObjectName("galaxyModalTitle");
+    ui->versionLabel->setObjectName("galaxyModalSubtitle");
+    GalaxyLook::onChange(this, [this] {
+        const bool orbit = GalaxyLook::orbit();
+        setStyleSheet(GalaxyModal::styleSheet("#AboutDialog") +
+                      QStringLiteral("#AboutDialog { background-color: %1; border: none; border-radius: 0px; }"
+                                     "#AboutDialog QTabWidget::tab-bar { alignment: center; }"
+                                     "#AboutDialog QTextBrowser, #AboutDialog QTextEdit { padding: 10px; }")
+                          .arg(orbit ? "#1C1C20" : "#130F2A"));
+    });
+    GalaxyModal::markUntitledGroups(this);
+    resize(std::max(width(), 640), std::max(height(), 620));
 
     // Galaxy Launcher's own page: its name and logo whatever the theme (Orbit only changes the look).
     QString launcherName = BuildConfig.LAUNCHER_DISPLAYNAME;

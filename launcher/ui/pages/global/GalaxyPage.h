@@ -48,6 +48,7 @@ class GalaxyPage : public QWidget, public BasePage {
     QCheckBox* m_orbitAnimation = nullptr;
     QCheckBox* m_backgroundMotion = nullptr;
     QCheckBox* m_showOrbits = nullptr;
+    QCheckBox* m_constellations = nullptr;
     QCheckBox* m_zoomButtons = nullptr;
     QCheckBox* m_resetViewButton = nullptr;
     QCheckBox* m_systemNotifications = nullptr;

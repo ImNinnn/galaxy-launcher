@@ -13,6 +13,8 @@
 #   ./dev.sh launch-test DATA_DIR OUT_DIR PROFILE_ID
 #                        the tour, then a real demo-mode launch of PROFILE_ID by clicking its sun; the game
 #                        runs on a private headless compositor (kwin_wayland --virtual), not on your desktop
+#                        (GALAXY_DEV_EXPECT_RELAUNCH=1: the game asks to be started again; the test waits for that)
+#                        (FAKE_DISCORD_DIR=DIR: DIR holds a fake discord-ipc-0 socket and becomes XDG_RUNTIME_DIR)
 #
 # For a release-style package use: flatpak run org.flatpak.Builder --user --install --force-clean \
 #   build-dir io.github.galaxylauncher.GalaxyLauncher.yml
@@ -92,7 +94,12 @@ case "$cmd" in
         envs=(--env=QT_QPA_PLATFORM=offscreen "--env=GALAXYLAUNCHER_DATA_DIR=$data" "--env=GALAXY_DEV_SNAPSHOTS=$out"
               "--env=GALAXY_DEV_PROFILE=$3" --env=GALAXY_DEV_LAUNCH=1 "--env=GALAXY_DEV_LAUNCH_VIA=${GALAXY_DEV_LAUNCH_VIA:-}"
               "--env=GALAXY_DEV_THEME=${GALAXY_DEV_THEME:-}" "--env=GALAXY_DEV_ORBIT_PROFILE=${GALAXY_DEV_ORBIT_PROFILE:-}"
-              "--env=GALAXY_DEV_CURSEFORGE_KEY=${GALAXY_DEV_CURSEFORGE_KEY:-}")
+              "--env=GALAXY_DEV_CURSEFORGE_KEY=${GALAXY_DEV_CURSEFORGE_KEY:-}"
+              "--env=GALAXY_DEV_EXPECT_RELAUNCH=${GALAXY_DEV_EXPECT_RELAUNCH:-}")
+        # FAKE_DISCORD_DIR: a folder holding a fake discord-ipc-0 socket, used as the game's XDG_RUNTIME_DIR
+        if [ -n "${FAKE_DISCORD_DIR:-}" ]; then
+            envs+=("--filesystem=$FAKE_DISCORD_DIR" "--env=XDG_RUNTIME_DIR=$FAKE_DISCORD_DIR")
+        fi
         if [ "${INSTALLED:-0}" = 1 ]; then
             command=(flatpak run --user "${nodiscord[@]}" "--filesystem=$data" "--filesystem=$out" "${envs[@]}" "$APP_ID")
         else

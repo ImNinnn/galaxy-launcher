@@ -312,6 +312,7 @@ class Application : public QApplication {
     QString m_worldToJoin;
     QString m_profileToUse;
     bool m_launchOffline = false;
+    bool m_relaunch = false;
     QString m_offlineName;
     bool m_liveCheck = false;
     QList<QUrl> m_urlsToImport;

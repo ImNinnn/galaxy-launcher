@@ -41,6 +41,8 @@ class DiscordPresence : public QObject {
     explicit DiscordPresence(QObject* parent = nullptr);
     /** True for a mod file that shows its own Discord status (then Galaxy leaves Discord to it while it runs). */
     static bool isRichPresenceModFile(const QString& fileName);
+    /** True for an Orbit jar ("orbit-mod-mc26.3-2.4.1.jar"): Orbit shows its own Discord status. */
+    static bool isOrbitModFile(const QString& fileName);
     ~DiscordPresence() override;
 
     /** Re-reads the setting (Settings > Galaxy). */
@@ -57,6 +59,10 @@ class DiscordPresence : public QObject {
     MinecraftInstance* playingInstance() const;
     /** True when an enabled mod of the profile shows its own Discord status; Galaxy then leaves Discord to it. */
     static bool hasRichPresenceMod(MinecraftInstance* instance);
+    /** True while a running profile has Orbit enabled: Galaxy then stays off Discord entirely. */
+    bool orbitRunning() const;
+    /** Connects, or disconnects while Orbit runs, as the setting and the running games say. */
+    void updateConnection();
 
     QLocalSocket* m_socket = nullptr;
     QByteArray m_buffer;
