@@ -22,10 +22,110 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QToolButton>
 #include "GalaxyLook.h"
+
+namespace {
+
+QColor updateRed()
+{
+    return GalaxyLook::orbit() ? QColor(0xFF, 0x6E, 0x6E) : QColor(0xF8, 0x51, 0x49);
+}
+
+QColor upgradeGreen()
+{
+    return GalaxyLook::orbit() ? GalaxyLook::Orbit::Green : QColor(0x3F, 0xB9, 0x50);
+}
+
+/** The icon's shape, filled with a brush. */
+QPixmap tinted(const QPixmap& source, const QBrush& brush)
+{
+    QPixmap out(source.size());
+    out.setDevicePixelRatio(source.devicePixelRatio());
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.drawPixmap(0, 0, source);
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(QRectF(QPointF(0, 0), source.deviceIndependentSize()), brush);
+    return out;
+}
+
+/**
+ * The updates button: its label in colored parts (red updates, green upgrades) and its icon red, green, or red to green
+ * when there are both. The plain text stays set, so the size and the accessible text are the usual ones.
+ */
+class UpdatesButton : public QToolButton {
+   public:
+    using QToolButton::QToolButton;
+
+    struct Part {
+        QString text;
+        QColor color;
+    };
+    void setParts(const QList<Part>& parts, bool updates, bool upgrades)
+    {
+        m_parts = parts;
+        m_hasUpdates = updates;
+        m_hasUpgrades = upgrades;
+        QString plain;
+        for (const auto& part : parts) {
+            plain += part.text;
+        }
+        setText(plain);
+        update();
+    }
+
+   protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QStylePainter p(this);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.text.clear();
+        option.icon = QIcon();
+        p.drawComplexControl(QStyle::CC_ToolButton, option);
+
+        const QFontMetrics metrics(font());
+        int textWidth = 0;
+        for (const auto& part : m_parts) {
+            textWidth += metrics.horizontalAdvance(part.text);
+        }
+        const QSize size = iconSize();
+        const int gap = m_parts.isEmpty() ? 0 : 4;
+        int x = (width() - (size.width() + gap + textWidth)) / 2;
+        const QRect iconRect(QPoint(x, (height() - size.height()) / 2), size);
+        QPixmap pixmap = icon().pixmap(size, devicePixelRatioF(), isEnabled() ? QIcon::Normal : QIcon::Disabled);
+        if (m_hasUpdates && m_hasUpgrades) {
+            QLinearGradient gradient(0, 0, pixmap.deviceIndependentSize().width(), 0);
+            gradient.setColorAt(0.15, updateRed());
+            gradient.setColorAt(0.85, upgradeGreen());
+            pixmap = tinted(pixmap, gradient);
+        } else if (m_hasUpgrades) {
+            pixmap = tinted(pixmap, upgradeGreen());
+        }
+        p.drawPixmap(iconRect, pixmap);
+        x += size.width() + gap;
+        for (const auto& part : m_parts) {
+            const int w = metrics.horizontalAdvance(part.text);
+            p.setPen(part.color);
+            p.drawText(QRect(x, 0, w + 1, height()), Qt::AlignLeft | Qt::AlignVCenter, part.text);
+            x += w;
+        }
+    }
+
+   private:
+    QList<Part> m_parts;
+    bool m_hasUpdates = false;
+    bool m_hasUpgrades = false;
+};
+
+}  // namespace
 
 GalaxySearchBar::GalaxySearchBar(QWidget* parent) : QWidget(parent)
 {
@@ -52,7 +152,7 @@ GalaxySearchBar::GalaxySearchBar(QWidget* parent) : QWidget(parent)
     m_add->setToolTip(tr("Browse Modrinth and CurseForge and install mods, resource packs, shaders and data packs"));
     m_add->setAccessibleName(tr("Add content"));
 
-    m_updates = new QToolButton(this);
+    m_updates = new UpdatesButton(this);
     m_updates->setObjectName("galaxyUpdatesButton");
     m_updates->setIcon(UpdatesDialog::icon());
     m_updates->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -60,7 +160,8 @@ GalaxySearchBar::GalaxySearchBar(QWidget* parent) : QWidget(parent)
     GalaxyLook::bindIcon(m_updates, "update", GalaxyLook::Orbit::Red);
     GalaxyLook::onChange(m_updates, [this] {
         m_updates->setStyleSheet(QStringLiteral("QToolButton#galaxyUpdatesButton { color: %1; font-weight: 600; }")
-                                     .arg(GalaxyLook::orbit() ? "#FF6E6E" : "#F85149"));
+                                     .arg(updateRed().name()));
+        setUpdateCount(m_updateCount, m_upgradeCount);  // the colors of the label's parts
         if (m_viewToggle) {
             setListView(m_list);
         }
@@ -99,13 +200,34 @@ void GalaxySearchBar::setMatchCount(int matches)
     m_matches->setText(matches == 0 ? tr("No matches") : tr("%n match(es)", "", matches));
 }
 
-void GalaxySearchBar::setUpdateCount(int count)
+void GalaxySearchBar::setUpdateCount(int updates, int upgrades)
 {
-    m_updateCount = count;
-    m_updates->setVisible(count > 0);
-    const QString label = count == 1 ? tr("1 update") : tr("%1 updates").arg(count);
-    m_updates->setText(m_compact ? QString() : label);
-    m_updates->setToolTip(tr("%1 available in this profile: review and install them").arg(label));
+    m_updateCount = updates;
+    m_upgradeCount = upgrades;
+    m_updates->setVisible(updates + upgrades > 0);
+    const QString updatesText = updates == 1 ? tr("1 update") : tr("%1 updates").arg(updates);
+    const QString upgradesText = upgrades == 1 ? tr("1 upgrade") : tr("%1 upgrades").arg(upgrades);
+    const QString separator = tr(" & ");
+    QList<UpdatesButton::Part> parts;
+    if (updates > 0) {
+        parts.append({ updatesText, updateRed() });
+    }
+    if (updates > 0 && upgrades > 0) {
+        parts.append({ separator, GalaxyLook::orbit() ? GalaxyLook::Orbit::Muted : QColor(200, 196, 220) });
+    }
+    if (upgrades > 0) {
+        parts.append({ upgradesText, upgradeGreen() });
+    }
+    QString label;
+    for (const auto& part : parts) {
+        label += part.text;
+    }
+    static_cast<UpdatesButton*>(m_updates)->setParts(m_compact ? QList<UpdatesButton::Part>() : parts, updates > 0, upgrades > 0);
+    QString tooltip = tr("%1 available in this profile: review and install them").arg(label);
+    if (upgrades > 0) {
+        tooltip += '\n' + tr("Upgrades replace files left over from an older Minecraft version with their version for this one.");
+    }
+    m_updates->setToolTip(tooltip);
     m_updates->setAccessibleName(tr("%1 available").arg(label));
 }
 
@@ -136,7 +258,7 @@ void GalaxySearchBar::resizeEvent(QResizeEvent* event)
     m_compact = compact;
     // Narrow windows keep the search field usable; the buttons keep their tooltips and accessible names.
     m_add->setText(compact ? QString() : tr("Add content"));
-    setUpdateCount(m_updateCount);
+    setUpdateCount(m_updateCount, m_upgradeCount);
     updatePlaceholder();
     setListView(m_list);
 }

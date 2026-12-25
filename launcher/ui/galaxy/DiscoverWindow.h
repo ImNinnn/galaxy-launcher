@@ -90,4 +90,5 @@ class DiscoverWindow : public QDialog {
     QPointer<MinecraftInstance> m_instance;
     ProjectActions::Category m_category = ProjectActions::Category::Mods;
     bool m_switching = false;
+    bool m_stale = false;  ///< Rebuild on the next opening even for the same profile and category.
 };

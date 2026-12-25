@@ -877,6 +877,8 @@ SET(LAUNCHER_SOURCES
     ui/galaxy/LauncherUpdate.h
     ui/galaxy/LauncherUpdate.cpp
     ui/galaxy/SystemContent.cpp
+    ui/galaxy/VersionUpgrade.h
+    ui/galaxy/VersionUpgrade.cpp
     ui/InstanceWindow.h
     ui/InstanceWindow.cpp
     ui/ViewLogWindow.h

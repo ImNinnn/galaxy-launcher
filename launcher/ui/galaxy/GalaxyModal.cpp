@@ -32,6 +32,7 @@
 #include <QShortcut>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QFile>
 #include <QVariantAnimation>
 
 #include <algorithm>
@@ -215,6 +216,20 @@ QString GalaxyModal::styleSheet(const QString& scope)
     return css;
 }
 
+double GalaxyModal::residentMiB()
+{
+    QFile status(QStringLiteral("/proc/self/status"));
+    if (!status.open(QIODevice::ReadOnly)) {
+        return 0;
+    }
+    for (const auto& line : status.readAll().split('\n')) {
+        if (line.startsWith("VmRSS:")) {
+            return line.mid(6).trimmed().split(' ').value(0).toDouble() / 1024;
+        }
+    }
+    return 0;
+}
+
 void GalaxyModal::markUntitledGroups(QWidget* root)
 {
     // Prism's pages use untitled group boxes as plain frames: they get no room for a heading.
@@ -287,6 +302,7 @@ bool GalaxyModal::host(QDialog* dialog, const QString& title, const QSize& maxCa
 
 GalaxyModal::GalaxyModal(QWidget* window, const QString& title, int topInset) : QWidget(window), m_topInset(topInset)
 {
+    m_createdTimer.start();
     setObjectName("galaxyModal");
     setAttribute(Qt::WA_DeleteOnClose, false);
     setFocusPolicy(Qt::StrongFocus);
@@ -347,8 +363,16 @@ GalaxyModal::GalaxyModal(QWidget* window, const QString& title, int topInset) : 
         update();
     });
 
-    GalaxyLook::onChange(this, [this] { applyLook(); });
+    applyLook();
+    connect(GalaxyLook::notifier(), &GalaxyLook::Notifier::changed, this, [this] {
+        if (isVisible()) {
+            applyLook();
+        } else {
+            m_lookOutdated = true;  // a kept, hidden window restyles (or is rebuilt by its owner) when it opens again
+        }
+    });
     window->installEventFilter(this);
+    m_card->installEventFilter(this);
     hide();
 }
 
@@ -409,6 +433,12 @@ void GalaxyModal::setTopInset(int inset)
 
 void GalaxyModal::open()
 {
+    m_openTimer.start();
+    m_waitingFirstFrame = true;
+    if (m_lookOutdated) {
+        m_lookOutdated = false;
+        applyLook();
+    }
     markUntitledGroups(m_card);
     place();
     show();
@@ -434,6 +464,13 @@ void GalaxyModal::dismiss()
     deleteLater();
 }
 
+void GalaxyModal::conceal()
+{
+    m_fadeAnimation->stop();
+    m_waitingFirstFrame = false;
+    hide();
+}
+
 void GalaxyModal::place()
 {
     auto* window = parentWidget();
@@ -451,6 +488,17 @@ bool GalaxyModal::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == parentWidget() && event->type() == QEvent::Resize) {
         place();
+    }
+    if (watched == m_card && event->type() == QEvent::Paint && m_waitingFirstFrame) {
+        m_waitingFirstFrame = false;
+        static const bool report = qEnvironmentVariableIsSet("GALAXY_DEV_SNAPSHOTS");
+        if (report) {
+            qInfo().noquote() << QStringLiteral("Galaxy: window \"%1\" first frame %2 ms after open (%3 ms after creation), memory %4 MiB")
+                                     .arg(m_title->text())
+                                     .arg(m_openTimer.elapsed())
+                                     .arg(m_createdTimer.elapsed())
+                                     .arg(residentMiB(), 0, 'f', 1);
+        }
     }
     return QWidget::eventFilter(watched, event);
 }

@@ -55,6 +55,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -124,6 +125,7 @@
 
 #include "ui/galaxy/DiscordPresence.h"
 #include "ui/galaxy/DiscoverWindow.h"
+#include "ui/galaxy/VersionUpgrade.h"
 #include "ui/widgets/PageContainer.h"
 #include "ui/galaxy/GalaxyDevTour.h"
 #include "ui/galaxy/GalaxyLook.h"
@@ -2215,7 +2217,17 @@ void MainWindow::setupGalaxyUi()
             return;
         }
         Notifications::instance()->post(Notifications::Kind::Info, tr("Updates for %1").arg(instance->name()),
-                                        tr("%n project(s) can be updated.", nullptr, count),
+                                        [id, count] {
+                                            int upgrades = 0;
+                                            for (const auto& update : UpdateChecker::instance()->updatesFor(id)) {
+                                                upgrades += update.upgrade ? 1 : 0;
+                                            }
+                                            return upgrades == 0 ? tr("%n project(s) can be updated.", nullptr, count)
+                                                                 : tr("%n project(s) can be updated: %1 left over from an older Minecraft "
+                                                                      "version.",
+                                                                      nullptr, count)
+                                                                       .arg(upgrades);
+                                        }(),
                                         { { tr("Review updates"), [this, id] {
                                                if (auto* target = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceById(id))) {
                                                    ProjectActions::updateAll(this, target);
@@ -2249,7 +2261,12 @@ void MainWindow::setupGalaxyUi()
     connect(m_actionListView, &QAction::triggered, this, [this](bool checked) { setListView(checked); });
     auto* searchAction = new QAction(tr("&Search Projects"), this);
     searchAction->setShortcut(QKeySequence::Find);
-    connect(searchAction, &QAction::triggered, m_searchBar, &GalaxySearchBar::focusSearch);
+    connect(searchAction, &QAction::triggered, this, [this] {
+        // The bar stays in place under a window over the main window (the galaxy keeps its size), but is not used then.
+        if (!panelShown() && !DiscoverWindow::isOpenBeside()) {
+            m_searchBar->focusSearch();
+        }
+    });
     auto* backAction = new QAction(tr("Back to &Galaxy"), this);
     backAction->setShortcut(QKeySequence::Back);
     connect(backAction, &QAction::triggered, m_topBar, &GalaxyTopBar::backRequested);
@@ -2270,6 +2287,23 @@ void MainWindow::setupGalaxyUi()
     // Custom window frame: buttons in the top bar, resizing from the edges.
     qApp->installEventFilter(this);
     applyWindowFrame();
+
+    // A kept profile window goes before its profile does.
+    connect(APPLICATION->instances(), &QAbstractItemModel::rowsAboutToBeRemoved, this, [this](const QModelIndex&, int first, int last) {
+        for (int row = first; row <= last && m_keptProfile; row++) {
+            if (APPLICATION->instances()->at(row)->id() == m_keptProfile->instanceId()) {
+                dropKeptProfileWindow();
+            }
+        }
+    });
+    // Settings is built ahead (hidden) once the launcher has settled after startup: opening it is then instant.
+    connect(GalaxyLook::notifier(), &GalaxyLook::Notifier::aboutToChangeTheme, this, [this] {
+        if (m_keptSettings && !m_settingsPanel) {
+            delete m_keptSettings.data();  // a new theme restyles every widget: rebuilding later is quicker
+        }
+        dropKeptProfileWindow();
+    });
+    QTimer::singleShot(2500, this, &MainWindow::prepareSettingsPanel);
 
     // Developer tooling: GALAXY_DEV_SNAPSHOTS=<dir> walks through the main views and saves screenshots there.
     if (const auto snapshots = qEnvironmentVariable("GALAXY_DEV_SNAPSHOTS"); !snapshots.isEmpty()) {
@@ -2305,7 +2339,14 @@ void MainWindow::refreshUpdatesButton()
 {
     // The galaxy's bottom bar offers the open profile's updates; the list view has its own button.
     const auto systemId = m_listView ? QString() : m_galaxy->currentSystemId();
-    m_searchBar->setUpdateCount(systemId.isEmpty() ? 0 : static_cast<int>(UpdateChecker::instance()->updatesFor(systemId).size()));
+    int updates = 0;
+    int upgrades = 0;
+    if (!systemId.isEmpty()) {
+        for (const auto& update : UpdateChecker::instance()->updatesFor(systemId)) {
+            (update.upgrade ? upgrades : updates)++;
+        }
+    }
+    m_searchBar->setUpdateCount(updates, upgrades);
 }
 
 void MainWindow::updateGalaxyNavigation()
@@ -2313,7 +2354,6 @@ void MainWindow::updateGalaxyNavigation()
     if (!m_topBar) {
         return;
     }
-    m_searchBar->setVisible(!panelShown());
     if (m_settingsPanel) {
         m_topBar->setLocation(tr("Settings"), QString(), true);
         setWindowTitle(tr("Settings — %1").arg(APPLICATION->applicationDisplayName()));
@@ -2405,6 +2445,8 @@ void MainWindow::populateProfileMenu(QMenu* menu)
     menu->addAction(ui->actionChangeInstGroup);
     menu->addSeparator();
     menu->addAction(ui->actionEditInstance);
+    menu->addAction(GalaxyLook::icon(QIcon::fromTheme("updateavailable"), "arrow-up"), tr("Change Minecraft Version…"), this,
+                    [this, id = instance->id()] { showVersionUpgrade(APPLICATION->instances()->getInstanceById(id)); });
     menu->addAction(ui->actionViewSelectedInstFolder);
     menu->addAction(ui->actionCopyInstance);
     menu->addAction(ui->actionExportInstance);
@@ -2524,6 +2566,65 @@ void MainWindow::showNewProfile(const QString& category, const QString& page)
     modal->open();
 }
 
+void MainWindow::showVersionUpgrade(MinecraftInstance* instance)
+{
+    if (!instance || !leavePanels() || !DiscoverWindow::closeBeside()) {
+        return;
+    }
+    auto* modal = new GalaxyModal(this, tr("Change Minecraft version"), m_topBar->height());
+    m_otherModal = modal;
+    modal->setSubtitle(instance->name());
+    modal->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
+    modal->setMaximumCardSize(QSize(980, 820));
+    auto* window = new VersionUpgradeWindow(modal, instance);
+    connect(window, &VersionUpgradeWindow::finished, modal, &GalaxyModal::dismiss);
+    connect(window, &VersionUpgradeWindow::upgradeRequested, this, &MainWindow::runVersionUpgrade);
+    connect(modal, &GalaxyModal::closeRequested, modal, &GalaxyModal::dismiss);
+    modal->open();
+}
+
+void MainWindow::runVersionUpgrade(MinecraftInstance* instance, VersionUpgrade::Target target, const QString& copyName)
+{
+    if (copyName.isEmpty() && m_keptProfile && m_keptProfile->instanceId() == instance->id()) {
+        dropKeptProfileWindow();  // its pages were built for the old version (the modpack page goes, for one)
+    }
+    const auto title = tr("Upgrading %1 to Minecraft %2").arg(copyName.isEmpty() ? instance->name() : copyName, target.minecraft);
+    auto task = makeShared<VersionUpgrade::UpgradeTask>(instance, target, copyName);
+    m_upgradeTask = task.get();
+    const int id = Notifications::instance()->track(task.get(), title, tr("Cancel"));
+    auto holder = std::make_shared<shared_qobject_ptr<VersionUpgrade::UpgradeTask>>(task);  // released once handled
+    connect(task.get(), &Task::finished, this, [this, holder, id, title] {
+        auto* upgrade = holder->get();
+        Notifications::Notification result;
+        result.system = true;
+        if (upgrade->wasSuccessful()) {
+            const auto warnings = upgrade->warnings();
+            result.kind = warnings.isEmpty() ? Notifications::Kind::Success : Notifications::Kind::Warning;
+            auto* upgraded = APPLICATION->instances()->getInstanceById(upgrade->resultInstanceId());
+            result.title = tr("Upgraded %1").arg(upgraded ? upgraded->name() : QString());
+            result.text = upgrade->summary() + (warnings.isEmpty() ? QString() : '\n' + warnings.join('\n'));
+            if (upgraded) {
+                result.actions.append({ tr("Open profile"), [resultId = upgrade->resultInstanceId()] {
+                                           if (auto* profile = APPLICATION->instances()->getInstanceById(resultId)) {
+                                               APPLICATION->showInstanceWindow(profile);
+                                           }
+                                       } });
+            }
+        } else if (upgrade->getState() == Task::State::AbortedByUser) {
+            result.kind = Notifications::Kind::Info;
+            result.title = tr("Upgrade cancelled");
+            result.text = tr("What was done so far stays (a copy already made is kept).");
+        } else {
+            result.kind = Notifications::Kind::Error;
+            result.title = tr("Couldn't finish: %1").arg(title);
+            result.text = upgrade->failReason();
+        }
+        Notifications::instance()->replace(id, result);
+        QMetaObject::invokeMethod(this, [holder] { holder->reset(); }, Qt::QueuedConnection);  // releases the task after its signals
+    });
+    task->start();
+}
+
 InstanceWindow* MainWindow::shownInstanceWindow() const
 {
     return m_instanceModal ? m_instanceShown.data() : nullptr;
@@ -2532,6 +2633,70 @@ InstanceWindow* MainWindow::shownInstanceWindow() const
 bool MainWindow::panelShown() const
 {
     return m_settingsPanel != nullptr || shownInstanceWindow() != nullptr || m_otherModal;
+}
+
+QString MainWindow::settingsLookKey()
+{
+    // What a kept settings window was built for: its texts, the Galaxy or Orbit look, and Prism's themes.
+    auto* s = APPLICATION->settings();
+    return QStringList{ s->get("Language").toString(), GalaxyLook::orbit() ? "orbit" : "galaxy", s->get("ApplicationTheme").toString(),
+                        s->get("IconTheme").toString() }
+        .join('|');
+}
+
+GalaxyModal* MainWindow::buildSettingsPanel(const QString& page)
+{
+    // Settings is a window inside the main window (GalaxyModal), like Modrinth's; it applies on close. It is built once
+    // and kept (hidden) after closing, so opening it again is instant.
+    auto* modal = new GalaxyModal(this, tr("Settings"), m_topBar ? m_topBar->height() : 0);
+    QElapsedTimer buildTimer;
+    buildTimer.start();
+    const double memoryBefore = GalaxyModal::residentMiB();
+    auto* container = new PageContainer(APPLICATION->globalSettingsProvider(), page, modal->body());
+    const auto pagesMs = buildTimer.restart();
+    auto* version = new QLabel(QStringLiteral("%1 %2\n%3").arg(BuildConfig.LAUNCHER_DISPLAYNAME, BuildConfig.GALAXY_VERSION,
+                                                                tr("Built on Prism Launcher")));
+    version->setObjectName("galaxyNavFooter");
+    // Accounts shows Galaxy's own window (accounts with their skins) instead of Prism's list.
+    auto* content = new QStackedWidget(modal->body());
+    content->addWidget(container);
+    GalaxyPages::attach(modal, container,
+                        { { tr("Launcher"), { "launcher-settings", "appearance-settings", "galaxy-settings", "language-settings" } },
+                          { tr("Game"), { "minecraft-settings", "java-settings", "external-tools" } },
+                          { tr("Accounts and services"), { "accounts", "apis", "proxy-settings" } } },
+                        version, content);
+    auto showPage = [this, content, container](BasePage* selected) {
+        if (selected && selected->id() == "accounts") {
+            if (!m_settingsAccounts) {
+                m_settingsAccounts = new AccountsWindow(content);
+                content->addWidget(m_settingsAccounts);
+            }
+            content->setCurrentWidget(m_settingsAccounts);
+        } else {
+            content->setCurrentWidget(container);
+        }
+    };
+    connect(container, &PageContainer::selectedPageChanged, content, [showPage](BasePage*, BasePage* selected) { showPage(selected); });
+    showPage(container->selectedPage());
+    connect(modal, &GalaxyModal::closeRequested, this, [this] { closeSettingsPanel(); });
+    // Styles are worked out now, not when the window first shows.
+    modal->ensurePolished();
+    if (qEnvironmentVariableIsSet("GALAXY_DEV_SNAPSHOTS")) {
+        qInfo() << "Galaxy: Settings pages built in" << pagesMs << "ms, styled in" << buildTimer.elapsed() << "ms, memory +"
+                << GalaxyModal::residentMiB() - memoryBefore << "MiB";
+    }
+    m_keptSettings = modal;
+    m_keptSettingsContainer = container;
+    m_keptSettingsLook = settingsLookKey();
+    return modal;
+}
+
+void MainWindow::prepareSettingsPanel()
+{
+    // Built while the launcher is idle after startup, so even the first opening of Settings is instant.
+    if (!m_keptSettings && !m_settingsPanel && m_stack && APPLICATION->globalSettingsProvider()) {
+        buildSettingsPanel(QString());
+    }
 }
 
 bool MainWindow::showSettingsPanel(const QString& page)
@@ -2550,36 +2715,23 @@ bool MainWindow::showSettingsPanel(const QString& page)
         if (m_otherModal) {
             m_otherModal->dismiss();
         }
-        // Settings is a window inside the main window (GalaxyModal), like Modrinth's; it applies on close.
-        auto* modal = new GalaxyModal(this, tr("Settings"), m_topBar ? m_topBar->height() : 0);
-        m_settingsPanel = modal;
-        m_settingsContainer = new PageContainer(APPLICATION->globalSettingsProvider(), page, modal->body());
-        auto* version = new QLabel(QStringLiteral("%1 %2\n%3").arg(BuildConfig.LAUNCHER_DISPLAYNAME, BuildConfig.GALAXY_VERSION,
-                                                                    tr("Built on Prism Launcher")));
-        version->setObjectName("galaxyNavFooter");
-        // Accounts shows Galaxy's own window (accounts with their skins) instead of Prism's list.
-        auto* content = new QStackedWidget(modal->body());
-        content->addWidget(m_settingsContainer);
-        GalaxyPages::attach(modal, m_settingsContainer,
-                            { { tr("Launcher"), { "launcher-settings", "appearance-settings", "galaxy-settings", "language-settings" } },
-                              { tr("Game"), { "minecraft-settings", "java-settings", "external-tools" } },
-                              { tr("Accounts and services"), { "accounts", "apis", "proxy-settings" } } },
-                            version, content);
-        auto showPage = [this, content](BasePage* selected) {
-            if (selected && selected->id() == "accounts") {
-                if (!m_settingsAccounts) {
-                    m_settingsAccounts = new AccountsWindow(content);
-                    content->addWidget(m_settingsAccounts);
-                }
-                content->setCurrentWidget(m_settingsAccounts);
-            } else {
-                content->setCurrentWidget(m_settingsContainer);
+        if (m_keptSettings && (m_keptSettingsLook != settingsLookKey() || m_keptSettings->lookOutdated())) {
+            m_keptSettings->dismiss();  // built for another language or look
+            m_keptSettings = nullptr;
+            m_keptSettingsContainer = nullptr;
+        }
+        if (m_keptSettings) {
+            m_keptSettingsContainer->reopen();  // settings changed elsewhere since it was closed show up
+            if (!page.isEmpty()) {
+                m_keptSettingsContainer->selectPage(page);
             }
-        };
-        connect(m_settingsContainer, &PageContainer::selectedPageChanged, content, [showPage](BasePage*, BasePage* selected) { showPage(selected); });
-        showPage(m_settingsContainer->selectedPage());
-        connect(modal, &GalaxyModal::closeRequested, this, [this] { closeSettingsPanel(); });
-        modal->open();
+        } else {
+            buildSettingsPanel(page);
+        }
+        m_settingsPanel = m_keptSettings;
+        m_settingsContainer = m_keptSettingsContainer;
+        m_keptSettings->setTopInset(m_topBar ? m_topBar->height() : 0);
+        m_keptSettings->open();
     } else if (!page.isEmpty()) {
         m_settingsContainer->selectPage(page);
     }
@@ -2596,10 +2748,11 @@ bool MainWindow::closeSettingsPanel()
     if (!m_settingsContainer->prepareToClose()) {  // applies every page
         return false;
     }
-    auto* modal = static_cast<GalaxyModal*>(m_settingsPanel);
     m_settingsPanel = nullptr;
     m_settingsContainer = nullptr;
-    modal->dismiss();
+    if (m_keptSettings) {
+        m_keptSettings->conceal();  // kept for the next opening
+    }
     APPLICATION->globalSettingsClosed();
     updateGalaxyNavigation();
     return true;
@@ -2617,6 +2770,23 @@ QWidget* MainWindow::instanceHost()
         m_instancePanels->hide();
     }
     return m_instancePanels;
+}
+
+void MainWindow::dropKeptProfileWindow()
+{
+    if (m_keptProfileModal) {
+        delete m_keptProfileModal.data();  // with the profile window inside
+    }
+    m_keptProfile = nullptr;
+}
+
+InstanceWindow* MainWindow::takeKeptProfileWindow(const QString& instanceId)
+{
+    if (!m_keptProfile || !m_keptProfileModal || m_keptProfile->instanceId() != instanceId) {
+        return nullptr;
+    }
+    m_keptProfile->reopen();
+    return m_keptProfile;  // showInstancePanel() shows it in its kept modal
 }
 
 void MainWindow::showInstancePanel(InstanceWindow* window)
@@ -2637,18 +2807,39 @@ void MainWindow::showInstancePanel(InstanceWindow* window)
     if (m_otherModal) {
         m_otherModal->dismiss();
     }
-    m_instancePanels->removeWidget(window);
     auto* instance = APPLICATION->instances()->getInstanceById(window->instanceId());
-    auto* modal = new GalaxyModal(this, instance ? instance->name() : tr("Profile"), m_topBar ? m_topBar->height() : 0);
+    auto describe = [instance](GalaxyModal* modal) {
+        // The profile's name and icon, its Minecraft version and loader, like a profile page in Modrinth.
+        modal->setTitle(instance ? instance->name() : tr("Profile"));
+        if (instance) {
+            modal->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
+            const auto loaders = SystemContent::loaderSummary(instance);
+            modal->setSubtitle(loaders.isEmpty() ? SystemContent::minecraftVersion(instance)
+                                                 : QStringLiteral("%1 · %2").arg(SystemContent::minecraftVersion(instance), loaders));
+        }
+    };
+    if (m_keptProfileModal && m_keptProfile == window) {
+        // The profile window closed last, kept in its modal (closing only hid both): shown again as it was.
+        auto* modal = m_keptProfileModal.data();
+        m_keptProfileModal = nullptr;
+        m_keptProfile = nullptr;
+        m_instanceModal = modal;
+        m_instanceShown = window;
+        describe(modal);
+        window->show();
+        modal->setTopInset(m_topBar ? m_topBar->height() : 0);
+        modal->open();
+        updateGalaxyNavigation();
+        return;
+    }
+    m_instancePanels->removeWidget(window);
+    auto* modal = new GalaxyModal(this, QString(), m_topBar ? m_topBar->height() : 0);
     m_instanceModal = modal;
     m_instanceShown = window;
     window->hideButtonRow();
+    describe(modal);
     if (instance) {
-        // The profile's icon, its Minecraft version and loader, and Play or Stop, like a profile page in Modrinth.
-        modal->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
-        const auto loaders = SystemContent::loaderSummary(instance);
-        modal->setSubtitle(loaders.isEmpty() ? SystemContent::minecraftVersion(instance)
-                                             : QStringLiteral("%1 · %2").arg(SystemContent::minecraftVersion(instance), loaders));
+        // Play or Stop.
         auto* play = new QPushButton(modal);
         play->setObjectName("galaxyModalAction");
         play->setCursor(Qt::PointingHandCursor);
@@ -2679,13 +2870,25 @@ void MainWindow::showInstancePanel(InstanceWindow* window)
                           { tr("Logs"), { "console", "logs" } } },
                         nullptr, window);
     window->show();
-    // Closed (its own Close button, the modal's, Back, or another profile picked): the modal goes with it.
-    connect(window, &InstanceWindow::isClosing, modal, [this, modal] {
+    // Closed (its own Close button, the modal's, Back, or another profile picked): the modal hides with it. The last
+    // closed profile window is kept in its modal for the next opening of that profile (building one takes ~300 ms).
+    connect(window, &InstanceWindow::isClosing, modal, [this, modal, window] {
         if (m_instanceModal == modal) {
             m_instanceModal = nullptr;
             m_instanceShown = nullptr;
         }
-        modal->dismiss();
+        if (m_keptProfileModal == modal) {
+            m_keptProfileModal = nullptr;  // closed while kept: its profile is gone
+            m_keptProfile = nullptr;
+        }
+        if (window->keepable()) {
+            dropKeptProfileWindow();
+            m_keptProfileModal = modal;
+            m_keptProfile = window;
+            modal->conceal();
+        } else {
+            modal->dismiss();
+        }
         updateGalaxyNavigation();
     });
     connect(modal, &GalaxyModal::closeRequested, this, [this] {

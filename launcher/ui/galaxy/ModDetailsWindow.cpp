@@ -171,7 +171,9 @@ QWidget* ModDetailsWindow::buildFacts()
         add(tr("File"), body.fileName);
         add(tr("Size"), body.bytes >= 0 ? StringUtils::humanReadableFileSize(static_cast<double>(body.bytes), true) : tr("Unknown"));
         add(tr("Status"), body.enabled ? tr("Enabled") : tr("Disabled"));
-        if (body.updateAvailable) {
+        if (body.upgradeAvailable) {
+            add(tr("Upgrade"), tr("%1 is available, made for this Minecraft version").arg(body.latestVersion));
+        } else if (body.updateAvailable) {
             add(tr("Update"), tr("%1 is available").arg(body.latestVersion));
         }
         add(tr("Problems"), body.issues.join('\n'));
@@ -192,7 +194,7 @@ QWidget* ModDetailsWindow::buildFacts()
     };
     auto* parent = GalaxyModal::mainWindow();
     if (body.updateAvailable && body.kind != CelestialBody::Kind::BaseGame) {
-        connect(addButton(tr("Update to %1…").arg(body.latestVersion), true), &QPushButton::clicked, this, [this, parent] {
+        connect(addButton((body.upgradeAvailable ? tr("Upgrade to %1…") : tr("Update to %1…")).arg(body.latestVersion), true), &QPushButton::clicked, this, [this, parent] {
             closeThen([parent, instance = m_instance, body = m_body] { ProjectActions::update(parent, instance, body); });
         });
     }

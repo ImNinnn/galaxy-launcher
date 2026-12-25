@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QIcon>
 #include <QPointer>
@@ -65,9 +66,16 @@ class GalaxyModal : public QWidget {
     void open();
     /** Hides the modal; it is deleted later. */
     void dismiss();
+    /** Hides the modal and keeps it (with its contents) for the next open(). */
+    void conceal();
+    /** Whether the look (Galaxy or Orbit) changed while the modal was hidden: its contents may be rebuilt instead. */
+    bool lookOutdated() const { return m_lookOutdated; }
 
     /** The stylesheet the card applies to everything inside it, for the current look. */
     static QString styleSheet(const QString& scope = QStringLiteral("#galaxyModalCard"));
+
+    /** Developer tooling: the process's resident memory in MiB (Linux; 0 elsewhere). */
+    static double residentMiB();
 
     /** Marks @p root's untitled group boxes, which the style then draws without room for a heading. */
     static void markUntitledGroups(QWidget* root);
@@ -108,6 +116,11 @@ class GalaxyModal : public QWidget {
     int m_topInset = 0;
     qreal m_fade = 1;
     QVariantAnimation* m_fadeAnimation = nullptr;
+    // Developer tooling (GALAXY_DEV_SNAPSHOTS): how long a window took from its creation, and from open(), to its first frame.
+    QElapsedTimer m_createdTimer;
+    QElapsedTimer m_openTimer;
+    bool m_waitingFirstFrame = false;
+    bool m_lookOutdated = false;
 };
 
 /**

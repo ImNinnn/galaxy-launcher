@@ -875,6 +875,7 @@ SortType ResourceFolderModel::columnToSortKey(size_t column) const
 
 /* Standard Proxy Model for createFilterProxyModel */
 std::function<QString(const Resource&)> ResourceFolderModel::s_updateLookup;
+std::function<bool(const Resource&)> ResourceFolderModel::s_upgradeLookup;
 
 QVariant ResourceFolderModel::ProxyModel::data(const QModelIndex& index, int role) const
 {
@@ -882,13 +883,17 @@ QVariant ResourceFolderModel::ProxyModel::data(const QModelIndex& index, int rol
         auto* model = qobject_cast<ResourceFolderModel*>(sourceModel());
         const auto source = mapToSource(index);
         if (model && model->validateIndex(source) && model->columnNames(false).value(source.column()) == "Name") {
-            const auto latest = s_updateLookup(model->at(source.row()));
+            const auto& resource = model->at(source.row());
+            const auto latest = s_updateLookup(resource);
             if (!latest.isEmpty()) {
+                const bool upgrade = s_upgradeLookup && s_upgradeLookup(resource);
                 if (role == Qt::ForegroundRole) {
-                    return QColor(248, 81, 73);
+                    return upgrade ? QColor(63, 185, 80) : QColor(248, 81, 73);
                 }
                 const auto tooltip = QSortFilterProxyModel::data(index, role).toString();
-                return tooltip + (tooltip.isEmpty() ? QString() : QStringLiteral("\n")) + tr("Update available: %1").arg(latest);
+                return tooltip + (tooltip.isEmpty() ? QString() : QStringLiteral("\n")) +
+                       (upgrade ? tr("Upgrade available: %1, made for this Minecraft version").arg(latest)
+                                : tr("Update available: %1").arg(latest));
             }
         }
     }

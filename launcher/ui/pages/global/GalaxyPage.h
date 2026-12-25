@@ -37,6 +37,7 @@ class GalaxyPage : public QWidget, public BasePage {
     QString id() const override { return "galaxy-settings"; }
     QString helpPage() const override { return "Launcher-settings"; }
     bool apply() override;
+    void reloadSettings() override { load(); }
     void retranslate() override {}
 
    private:

@@ -71,6 +71,10 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
 
     // request closing the window (from a page)
     bool requestClose() override;
+    /** Galaxy: shows a kept window again after it was closed (its pages show the profile's current settings). */
+    void reopen();
+    /** Galaxy: whether the window can be kept after closing (false once its profile is gone). */
+    bool keepable() const { return !m_doNotSave; }
 
    signals:
     void isClosing();

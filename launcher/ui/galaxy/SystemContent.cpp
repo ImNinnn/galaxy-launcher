@@ -186,6 +186,7 @@ CelestialBody fromResource(const Resource& res, CelestialBody::Kind kind, Resour
 
     body.latestVersion = UpdateChecker::instance()->latestVersionFor(res);
     body.updateAvailable = !body.latestVersion.isEmpty();
+    body.upgradeAvailable = body.updateAvailable && UpdateChecker::instance()->isUpgrade(res);
 
     if (body.isFolder) {
         body.bytes = FolderSizeCache::instance()->sizeOf(res.fileinfo());

@@ -316,7 +316,7 @@ void showContextMenu(QWidget* parent, MinecraftInstance* instance, const Celesti
     menu.addSeparator();
 
     if (body.updateAvailable) {
-        menu.addAction(QIcon::fromTheme("checkupdate"), tr("Update to %1…").arg(body.latestVersion), parent,
+        menu.addAction(QIcon::fromTheme("checkupdate"), (body.upgradeAvailable ? tr("Upgrade to %1…") : tr("Update to %1…")).arg(body.latestVersion), parent,
                        [parent, instance, body] { update(parent, instance, body); });
     }
     auto* changeVersionAction =

@@ -78,6 +78,7 @@ struct CelestialBody {
     bool isShaderLoader = false;  ///< Iris / Oculus / OptiFine: shader rings attach to this planet.
     bool updateAvailable = false;  ///< Modrinth has a newer compatible version (see UpdateChecker).
     QString latestVersion;         ///< The newer version, when updateAvailable.
+    bool upgradeAvailable = false; ///< The newer version is an upgrade (made for an older Minecraft; see UpdateChecker::isUpgrade()).
     QStringList issues;
 
     QPointer<ResourceFolderModel> model;  ///< The model the resource came from. Null for the base game.

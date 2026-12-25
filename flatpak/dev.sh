@@ -13,6 +13,8 @@
 #   ./dev.sh launch-test DATA_DIR OUT_DIR PROFILE_ID
 #                        the tour, then a real demo-mode launch of PROFILE_ID by clicking its sun; the game
 #                        runs on a private headless compositor (kwin_wayland --virtual), not on your desktop
+#   (GALAXY_DEV_UPGRADE_TEST=PROFILE_ID:LOADER:VERSION: the snapshots tour also upgrades a copy of that profile)
+#   (GALAXY_DEV_EARLY_DISCOVER=1 or a profile id: opens Discover first, before the Minecraft versions have loaded, and checks its filters)
 #                        (GALAXY_DEV_EXPECT_RELAUNCH=1: the game asks to be started again; the test waits for that)
 #                        (FAKE_DISCORD_DIR=DIR: DIR holds a fake discord-ipc-0 socket and becomes XDG_RUNTIME_DIR)
 #
@@ -78,7 +80,7 @@ case "$cmd" in
               "--env=GALAXY_DEV_PASSER=${GALAXY_DEV_PASSER:-}" "--env=GALAXY_DEV_APPLY_UPDATES=${GALAXY_DEV_APPLY_UPDATES:-}"
               "--env=GALAXY_DEV_LOGIN_TEST=${GALAXY_DEV_LOGIN_TEST:-}" "--env=GALAXY_DEV_FAKE_VERSION=${GALAXY_DEV_FAKE_VERSION:-}"
               "--env=GALAXY_DEV_THEME=${GALAXY_DEV_THEME:-}" "--env=GALAXY_DEV_GRAVITY_PROFILE=${GALAXY_DEV_GRAVITY_PROFILE:-}" "--env=GALAXY_GRAVITY_API_URL=${GALAXY_GRAVITY_API_URL:-}"
-              "--env=GALAXY_DEV_CURSEFORGE_KEY=${GALAXY_DEV_CURSEFORGE_KEY:-}")
+              "--env=GALAXY_DEV_CURSEFORGE_KEY=${GALAXY_DEV_CURSEFORGE_KEY:-}" "--env=GALAXY_DEV_UPGRADE_TEST=${GALAXY_DEV_UPGRADE_TEST:-}" "--env=GALAXY_DEV_EARLY_DISCOVER=${GALAXY_DEV_EARLY_DISCOVER:-}")
         if [ "${INSTALLED:-0}" = 1 ]; then
             # The installed app, with exactly the manifest's permissions plus access to the two test folders.
             flatpak run --user "${nodiscord[@]}" "--filesystem=$data" "--filesystem=$out" "$network" "${envs[@]}" "$APP_ID"

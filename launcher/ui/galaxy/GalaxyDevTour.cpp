@@ -23,6 +23,7 @@
 #include <QListView>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QTreeWidget>
 #include <QFile>
 #include <QFrame>
 #include <QLineF>
@@ -43,6 +44,9 @@
 #include <memory>
 
 #include "Application.h"
+#include "meta/Index.h"
+#include "ui/widgets/CheckComboBox.h"
+#include "meta/VersionList.h"
 #include "BuildConfig.h"
 #include "DiscoverWindow.h"
 #include "GalaxySettings.h"
@@ -71,6 +75,10 @@
 #include "ui/MainWindow.h"
 #include <QComboBox>
 #include "ui/galaxy/GalaxyModal.h"
+#include "ui/galaxy/GalaxySearchBar.h"
+#include "ui/galaxy/VersionUpgrade.h"
+#include "ui/galaxy/SystemContent.h"
+#include "ui/InstanceWindow.h"
 #include "ui/galaxy/NewProfileWindow.h"
 #include "ui/galaxy/AccountsWindow.h"
 #include "ui/pages/instance/ExternalResourcesPage.h"
@@ -708,6 +716,126 @@ void installFromGravity(MainWindow* window,
     });
 }
 
+/**
+ * Opens Discover's mods for a profile, searches @p search, selects the first result and reports what its version list
+ * offers. Waits (processing events) while it loads.
+ */
+void probeVersionList(MainWindow* window, MinecraftInstance* instance, const QString& search, const QString& label, const QString& shot)
+{
+    auto wait = [](const std::function<bool()>& done, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+        return done();
+    };
+    ProjectActions::openDownloadDialog(window, instance, ProjectActions::Category::Mods, search);
+    // The tour runs in a nested event loop, which holds back deleteLater: the launcher's main loop does not, and a load
+    // nobody kept was gone at once there (the empty version filters). Do the deletes now, as the main loop would.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    wait([window] { return discoverBrowser(window) != nullptr; }, 10000);
+    auto* browser = discoverBrowser(window);
+    auto* page = browser ? browser->selectedPage() : nullptr;
+    if (!page) {
+        qInfo() << "Discover version list test:" << label << "no Discover FAILED";
+        return;
+    }
+    // As a user would: the filter's Minecraft versions arrive first (a new search follows them), then a project is picked.
+    wait([] { return APPLICATION->metadataIndex()->get("net.minecraft")->isLoaded(); }, 30000);
+    QElapsedTimer researched;
+    researched.start();
+    wait([&researched] { return researched.elapsed() > 1500; }, 2000);
+    page->setSearchTerm(search);
+    QMetaObject::invokeMethod(page, "triggerSearch");
+    wait([page] { return page->getModel() && page->getModel()->rowCount({}) > 0; }, 20000);
+    auto* view = page->findChild<QListView*>("packView");
+    auto* box = page->findChild<QComboBox*>("versionSelectionBox");
+    auto* button = page->findChild<QPushButton*>("resourceSelectionButton");
+    if (!view || !box || !page->getModel() || page->getModel()->rowCount({}) == 0) {
+        qInfo() << "Discover version list test:" << label << "no results, view" << (view != nullptr) << "box" << (box != nullptr) << "FAILED";
+        return;
+    }
+    const auto first = view->model()->index(0, 0);
+    view->setCurrentIndex(first);
+    wait([box] { return box->count() > 0; }, 20000);
+    QElapsedTimer settle;
+    settle.start();
+    wait([&settle] { return settle.elapsed() > 500; }, 1000);
+    QStringList items;
+    for (int i = 0; i < std::min(box->count(), 4); i++) {
+        items << box->itemText(i);
+    }
+    auto pack = first.data(Qt::UserRole).value<ModPlatform::IndexedPack::Ptr>();
+    if (!shot.isEmpty()) {
+        window->grab().save(shot);
+    }
+    const bool passed = box->count() > 0 && box->itemData(0).toInt() >= 0;
+    qInfo() << "Discover version list test:" << label << "selected" << (pack ? pack->name : QString()) << "versions loaded"
+             << (pack ? pack->versionsLoaded : false) << "of" << (pack ? pack->versions.size() : 0) << "box" << box->count() << items
+             << "button" << (button ? button->text() : QString()) << (passed ? "PASSED" : "FAILED");
+    // The filter's Minecraft versions, for every source.
+    for (const auto& source : { QStringLiteral("modrinth"), QStringLiteral("curseforge"), QStringLiteral("gravity") }) {
+        if (!browser->selectPage(source)) {
+            continue;
+        }
+        auto* sourcePage = browser->selectedPage();
+        QElapsedTimer filterWait;
+        filterWait.start();
+        wait([&filterWait] { return filterWait.elapsed() > 1500; }, 2000);
+        QStringList combos;
+        for (auto* combo : sourcePage->findChildren<QComboBox*>()) {
+            if (combo->objectName() == "versions" || combo->objectName() == "version") {
+                combos << QStringLiteral("%1: %2 rows, model %3, current \"%4\", visible %5")
+                              .arg(combo->objectName())
+                              .arg(combo->count())
+                              .arg(combo->model() ? combo->model()->rowCount() : -1)
+                              .arg(combo->currentText())
+                              .arg(combo->isVisibleTo(sourcePage));
+            }
+        }
+        // Open the filters and the visible version list, as a click would.
+        for (auto* button : sourcePage->findChildren<QPushButton*>("resourceFilterButton")) {
+            if (button->isVisible() && !button->isChecked()) {
+                button->click();
+            }
+        }
+        QElapsedTimer openWait;
+        openWait.start();
+        wait([&openWait] { return openWait.elapsed() > 500; }, 1000);
+        bool filled = false;
+        bool opened = false;
+        QString shown;
+        for (auto* combo : sourcePage->findChildren<QComboBox*>()) {
+            if ((combo->objectName() != "versions" && combo->objectName() != "version") || !combo->isVisible()) {
+                continue;
+            }
+            filled = combo->count() > 1;
+            combo->showPopup();
+            QElapsedTimer popupWait;
+            popupWait.start();
+            wait([&popupWait] { return popupWait.elapsed() > 400; }, 800);
+            opened = combo->view()->isVisible();
+            if (auto* checks = qobject_cast<CheckComboBox*>(combo)) {
+                shown = checks->checkedItems().join(", ");
+            } else {
+                shown = combo->currentText();
+            }
+            if (!shot.isEmpty()) {
+                window->grab().save(QString(shot).replace(".png", "-filter-" + source + ".png"));
+            }
+            combo->hidePopup();
+            QComboBox* plain = combo;
+            plain->QComboBox::hidePopup();
+        }
+        combos << QStringLiteral("popup opened %1, showing \"%2\"").arg(opened).arg(shown);
+        filled = filled && opened && !shown.isEmpty() && shown != "All Versions";
+        qInfo() << "Discover version filter test:" << label << source << combos << (filled ? "PASSED" : "FAILED");
+    }
+    browser->close();
+    wait([window] { return discoverBrowser(window) == nullptr; }, 3000);
+}
+
 QString hashOf(const QString& path, QCryptographicHash::Algorithm algorithm)
 {
     QFile file(path);
@@ -874,6 +1002,21 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
 
     auto before = std::make_shared<QHash<QString, QPointF>>();
     auto steps = std::make_shared<QList<Step>>(QList<Step>{
+        // GALAXY_DEV_EARLY_DISCOVER=1: Discover first, before anything else loaded the Minecraft versions.
+        { 200,
+          [window] {
+              const auto early = qEnvironmentVariable("GALAXY_DEV_EARLY_DISCOVER");
+              if (early.isEmpty() || early == "0") {
+                  return;
+              }
+              qInfo() << "Early Discover: Minecraft versions loaded before:" << APPLICATION->metadataIndex()->get("net.minecraft")->isLoaded();
+              // "1": the test data's Fabric profile; anything else names the profile.
+              const auto profile = early == "1" ? QStringLiteral("fabric-adventure") : early;
+              if (auto* instance = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceById(profile))) {
+                  probeVersionList(window, instance, "sodium", "early", QString());
+              }
+          },
+          QString() },
         { 0, [] {}, "01-galaxy" },
         { 1500,
           [galaxy, target, before] {
@@ -1112,6 +1255,22 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
                   const bool embedded = window->shownInstanceWindow() && window->m_instanceModal->isVisible();
                   const bool closed = window->leavePanels() && !window->panelShown();
                   qInfo() << "Profile window test: embedded" << embedded << "closed" << closed << (embedded && closed ? "PASSED" : "FAILED");
+                  // Closed, it is kept: opening the same profile again reuses it at once, showing what changed meanwhile.
+                  auto* kept = window->m_keptProfile.data();
+                  const auto notes = instance->notes();
+                  instance->setNotes(QStringLiteral("Changed while the window was hidden"));
+                  QElapsedTimer reopenTimer;
+                  reopenTimer.start();
+                  APPLICATION->showInstanceWindow(instance);
+                  QApplication::processEvents();
+                  const auto reopenMs = reopenTimer.elapsed();
+                  const bool reused = kept && window->shownInstanceWindow() == kept && kept->isVisible();
+                  const bool reclosed = window->leavePanels() && !window->panelShown();
+                  const bool notesKept = instance->notes() == QStringLiteral("Changed while the window was hidden");
+                  instance->setNotes(notes);
+                  const bool keptPassed = reused && reclosed && notesKept && reopenMs < 150;
+                  qInfo() << "Kept profile window test: reopened in" << reopenMs << "ms, reused" << reused << "closed" << reclosed
+                          << "notes changed meanwhile kept" << notesKept << (keptPassed ? "PASSED" : "FAILED");
               }
 
               // Accounts: Galaxy's own window (with skins), in Settings › Accounts.
@@ -1203,6 +1362,45 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
               const bool passed = discoverClosed && settingsShown && settingsToggled && discoverOpened && discoverToggled;
               qInfo() << "Panel toggle test: Discover closed by settings" << discoverClosed << "settings toggled" << settingsShown << settingsToggled
                       << "Discover toggled" << discoverOpened << discoverToggled << (passed ? "PASSED" : "FAILED");
+
+              // Windows are kept between openings (instant), and the galaxy keeps its size under them (the bottom bar stays).
+              const QSize galaxySize = window->m_galaxy->size();
+              QElapsedTimer openTimer;
+              openTimer.start();
+              window->showSettingsPanel(QString());
+              QApplication::processEvents();
+              const auto settingsMs = openTimer.elapsed();
+              const auto* keptSettings = window->m_settingsPanel;
+              const bool barKept = window->m_searchBar->isVisible() && window->m_galaxy->size() == galaxySize;
+              window->closeSettingsPanel();
+              window->showSettingsPanel("apis");
+              const bool settingsReused = keptSettings && window->m_settingsPanel == keptSettings;
+              window->closeSettingsPanel();
+              window->openDiscover();
+              QApplication::processEvents();
+              const auto* keptDiscover = window->findChild<QWidget*>("galaxyDiscoverWindow");
+              window->openDiscover();
+              openTimer.restart();
+              window->openDiscover();
+              QApplication::processEvents();
+              const auto discoverMs = openTimer.elapsed();
+              const bool discoverReused = keptDiscover && window->findChild<QWidget*>("galaxyDiscoverWindow") == keptDiscover &&
+                                          DiscoverWindow::isOpenBeside();
+              window->openDiscover();
+              QApplication::processEvents();
+              // A setting changed elsewhere while Settings was hidden survives opening and closing it (the pages reload).
+              const auto reducedMotion = APPLICATION->settings()->get(GalaxySettings::ReducedMotion).toBool();
+              APPLICATION->settings()->set(GalaxySettings::ReducedMotion, !reducedMotion);
+              window->showSettingsPanel("galaxy-settings");
+              window->closeSettingsPanel();
+              const bool reloaded = APPLICATION->settings()->get(GalaxySettings::ReducedMotion).toBool() == !reducedMotion;
+              APPLICATION->settings()->set(GalaxySettings::ReducedMotion, reducedMotion);
+              window->showSettingsPanel(QString());
+              window->closeSettingsPanel();
+              const bool keptPassed = barKept && settingsReused && discoverReused && reloaded && settingsMs < 150 && discoverMs < 150;
+              qInfo() << "Kept windows test: Settings opened in" << settingsMs << "ms, reused" << settingsReused << "Discover reopened in"
+                      << discoverMs << "ms, reused" << discoverReused << "bottom bar and galaxy size kept" << barKept << "settings reloaded" << reloaded
+                      << (keptPassed ? "PASSED" : "FAILED");
           },
           QString() },
         { 6000,
@@ -1456,6 +1654,182 @@ void GalaxyDevTour::start(MainWindow* window, const QString& directory)
         { 0,
           [applyTheme, startTheme, launchTest, tourTheme] {
               applyTheme(launchTest ? tourTheme : (startTheme.isEmpty() ? QStringLiteral("galaxy") : startTheme));
+          },
+          QString() },
+        // Discover's version list, first open and once kept (reopened), on 1.21.1 and on a 26.x profile.
+        { 300,
+          [window, directory] {
+              for (const auto& [id, search] : { std::pair<QString, QString>{ "fabric-adventure", "sodium" }, { "discover-26", "sodium" } }) {
+                  auto* instance = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceById(id));
+                  if (!instance) {
+                      continue;
+                  }
+                  probeVersionList(window, instance, search, id + " first", QDir(directory).filePath("42-versions-" + id + ".png"));
+                  probeVersionList(window, instance, search, id + " reopened", QDir(directory).filePath("42b-versions-" + id + ".png"));
+              }
+          },
+          QString() },
+        // Upgrades: "upgrade-test" (Minecraft 1.21.1) has Lithium for 1.21 with no Minecraft versions in its metadata (as
+        // modpack imports have: an upgrade, found from Modrinth), Mod Menu for 1.21 placed by hand (no metadata: identified,
+        // then an upgrade) and Sodium 0.5.11 for 1.21 and 1.21.1 (an update, red). Network: Modrinth.
+        { 300,
+          [window, galaxy, directory, applyTheme] {
+              auto* instance = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceById("upgrade-test"));
+              if (!instance) {
+                  return;
+              }
+              auto wait = [](const std::function<bool()>& done, int ms) {
+                  QElapsedTimer timer;
+                  timer.start();
+                  while (!done() && timer.elapsed() < ms) {
+                      QApplication::processEvents(QEventLoop::AllEvents, 50);
+                  }
+                  return done();
+              };
+              galaxy->enterSystem(instance->id());
+              UpdateChecker::instance()->check(instance, true);
+              wait(
+                  [instance] {
+                      int upgrades = 0;
+                      for (const auto& update : UpdateChecker::instance()->updatesFor(instance->id())) {
+                          upgrades += update.upgrade ? 1 : 0;
+                      }
+                      return upgrades >= 2;
+                  },
+                  90000);
+              QElapsedTimer settle;
+              settle.start();
+              wait([&settle] { return settle.elapsed() > 2500; }, 3000);  // the flight in, and the bodies' new outlines
+              int updates = 0;
+              int upgrades = 0;
+              for (const auto& update : UpdateChecker::instance()->updatesFor(instance->id())) {
+                  (update.upgrade ? upgrades : updates)++;
+              }
+              auto* button = window->findChild<QToolButton*>("galaxyUpdatesButton");
+              const auto label = button && button->isVisible() ? button->text() : QString();
+              QStringList bodies;
+              bool lithiumUpgrade = false;
+              bool sodiumUpdate = false;
+              bool modMenuUpgrade = false;
+              for (const auto& body : galaxy->currentBodies()) {
+                  if (body.updateAvailable) {
+                      bodies << body.name + (body.upgradeAvailable ? " (upgrade)" : " (update)");
+                  }
+                  lithiumUpgrade |= body.name == "Lithium" && body.upgradeAvailable;
+                  sodiumUpdate |= body.name == "Sodium" && body.updateAvailable && !body.upgradeAvailable;
+                  modMenuUpgrade |= body.name == "Mod Menu" && body.upgradeAvailable;
+              }
+              window->grab().save(QDir(directory).filePath("40-upgrade-outlines.png"));
+              // The other look too.
+              const auto theme = APPLICATION->settings()->get("ApplicationTheme").toString();
+              applyTheme(theme == "orbit" ? QStringLiteral("galaxy") : QStringLiteral("orbit"));
+              QElapsedTimer restyle;
+              restyle.start();
+              wait([&restyle] { return restyle.elapsed() > 1500; }, 2000);
+              window->grab().save(QDir(directory).filePath("40b-upgrade-outlines-other-look.png"));
+              applyTheme(theme);
+              captureBlocking(QDir(directory).filePath("41-upgrades-dialog.png"), [window, instance] { ProjectActions::updateAll(window, instance); });
+              const bool passed =
+                  updates == 1 && upgrades == 2 && label == "1 update & 2 upgrades" && lithiumUpgrade && sodiumUpdate && modMenuUpgrade;
+              qInfo() << "Upgrade marking test: updates" << updates << "upgrades" << upgrades << "button" << label << "bodies" << bodies
+                      << (passed ? "PASSED" : "FAILED");
+          },
+          QString() },
+        // GALAXY_DEV_UPGRADE_TEST=<profile id>:<loader>:<Minecraft version>: moves a copy of the profile to that version and
+        // loader through the window, as a user would (network: Modrinth, the downloads). Opt-in: it takes a while.
+        { 500,
+          [window, directory] {
+              const auto spec = qEnvironmentVariable("GALAXY_DEV_UPGRADE_TEST").split(':');
+              if (spec.size() != 3) {
+                  return;
+              }
+              auto wait = [](const std::function<bool()>& done, int ms) {
+                  QElapsedTimer timer;
+                  timer.start();
+                  while (!done() && timer.elapsed() < ms) {
+                      QApplication::processEvents(QEventLoop::AllEvents, 100);
+                  }
+                  return done();
+              };
+              auto* source = APPLICATION->instances()->getInstanceById(spec[0]);
+              if (!source) {
+                  qInfo() << "Version upgrade test: no profile" << spec[0] << "FAILED";
+                  return;
+              }
+              const auto before = VersionUpgrade::minecraftOf(source) + ' ' + VersionUpgrade::loaderName(VersionUpgrade::loaderOf(source));
+              window->showVersionUpgrade(source);
+              auto* upgrade = window->findChild<VersionUpgradeWindow*>();
+              if (!upgrade) {
+                  qInfo() << "Version upgrade test: no window FAILED";
+                  return;
+              }
+              wait([upgrade] { return upgrade->m_minecraft->count() > 0; }, 60000);
+              upgrade->m_minecraft->setCurrentIndex(upgrade->m_minecraft->findText(spec[2]));
+              for (auto* button : upgrade->m_loaders->buttons()) {
+                  if (button->text().compare(spec[1], Qt::CaseInsensitive) == 0) {
+                      button->setChecked(true);
+                  }
+              }
+              const bool loaderReady = wait([upgrade] { return upgrade->m_checkButton->isEnabled(); }, 60000);
+              upgrade->m_checkButton->click();
+              QElapsedTimer checkTimer;
+              checkTimer.start();
+              const bool checked = wait([upgrade] { return upgrade->m_upgradeButton->isEnabled(); }, 240000);
+              QStringList groups;
+              for (int i = 0; i < upgrade->m_results->topLevelItemCount(); i++) {
+                  groups << upgrade->m_results->topLevelItem(i)->text(0);
+              }
+              qInfo() << "Version upgrade test: check of" << spec[0] << "for" << spec[1] << spec[2] << "took" << checkTimer.elapsed() << "ms:"
+                      << upgrade->m_status->text() << groups;
+              window->grab().save(QDir(directory).filePath("39-version-upgrade.png"));
+              const auto copyName = upgrade->m_copyName->text();
+              if (!loaderReady || !checked) {
+                  qInfo() << "Version upgrade test: loader versions" << loaderReady << "check finished" << checked << "FAILED";
+                  return;
+              }
+              upgrade->m_upgradeButton->click();
+              // The task is released once it finishes: read what it did when it does.
+              struct Outcome {
+                  bool done = false;
+                  bool succeeded = false;
+                  QString error, resultId, summary;
+                  QStringList warnings;
+              };
+              auto outcome = std::make_shared<Outcome>();
+              if (auto* task = qobject_cast<VersionUpgrade::UpgradeTask*>(window->m_upgradeTask.data())) {
+                  QObject::connect(task, &Task::finished, task, [task, outcome] {
+                      outcome->done = true;
+                      outcome->succeeded = task->wasSuccessful();
+                      outcome->error = task->failReason();
+                      outcome->resultId = task->resultInstanceId();
+                      outcome->summary = task->summary();
+                      outcome->warnings = task->warnings();
+                  });
+              }
+              QElapsedTimer upgradeTimer;
+              upgradeTimer.start();
+              wait([outcome] { return outcome->done; }, 900000);
+              auto* result = APPLICATION->instances()->getInstanceById(outcome->resultId);
+              const bool succeeded = outcome->succeeded;
+              const auto after = result ? VersionUpgrade::minecraftOf(result) + ' ' + VersionUpgrade::loaderName(VersionUpgrade::loaderOf(result))
+                                        : QString();
+              const bool versionOk = result && VersionUpgrade::minecraftOf(result) == spec[2] &&
+                                     VersionUpgrade::loaderName(VersionUpgrade::loaderOf(result)).compare(spec[1], Qt::CaseInsensitive) == 0;
+              const auto sourceAfter = VersionUpgrade::minecraftOf(source) + ' ' + VersionUpgrade::loaderName(VersionUpgrade::loaderOf(source));
+              int enabled = 0;
+              int disabled = 0;
+              if (result) {
+                  for (const auto& file : QDir(result->modsRoot()).entryInfoList(QDir::Files)) {
+                      (file.fileName().endsWith(".disabled") ? disabled : enabled)++;
+                  }
+              }
+              const bool passed = succeeded && versionOk && sourceAfter == before && result && result->name() == copyName &&
+                                  !result->isManagedPack();
+              qInfo() << "Version upgrade test: upgraded in" << upgradeTimer.elapsed() << "ms, succeeded" << succeeded
+                      << outcome->error << "copy" << (result ? result->name() : QString()) << "is" << after
+                      << "original still" << sourceAfter << "mods enabled" << enabled << "disabled" << disabled << "summary"
+                      << outcome->summary << "warnings" << outcome->warnings
+                      << (passed ? "PASSED" : "FAILED");
           },
           QString() },
         // The launch test clicks the profile's sun: end inside its system, as the tour did before the theme steps.

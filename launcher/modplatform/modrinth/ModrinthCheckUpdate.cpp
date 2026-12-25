@@ -54,6 +54,9 @@ bool ModrinthCheckUpdate::abort()
  * */
 void ModrinthCheckUpdate::executeTask()
 {
+    if (m_strictLoaders && m_initialSize > 0) {
+        m_loadersList = m_loadersList.mid(0, m_initialSize);  // Galaxy: not the loaders the installed files support
+    }
     setStatus(tr("Preparing resources for Modrinth..."));
     setProgress(0, ((m_loadersList.isEmpty() ? 1 : m_loadersList.length()) * 2) + 1);
 

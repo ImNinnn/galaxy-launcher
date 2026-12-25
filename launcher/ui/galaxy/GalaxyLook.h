@@ -39,10 +39,14 @@ class Notifier : public QObject {
     Q_OBJECT
    signals:
     void changed();
+    /** Before the theme manager applies a theme: every widget is restyled then, hidden ones too. */
+    void aboutToChangeTheme();
 };
 
 Notifier* notifier();
 
+/** Called by the theme manager before it applies a theme (kept, hidden windows are dropped then: cheaper than restyling them). */
+void aboutToChangeTheme();
 /** Called by the theme manager with the id of the theme it applied. */
 void setTheme(const QString& themeId);
 

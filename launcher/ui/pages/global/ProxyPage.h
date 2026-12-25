@@ -58,6 +58,7 @@ class ProxyPage : public QWidget, public BasePage {
     QString id() const override { return "proxy-settings"; }
     QString helpPage() const override { return "Proxy-settings"; }
     bool apply() override;
+    void reloadSettings() override { loadSettings(); }
     void retranslate() override;
 
    private slots:

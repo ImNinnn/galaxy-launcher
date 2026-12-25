@@ -66,6 +66,8 @@ class BasePage {
     virtual void closedImpl() {}
     virtual void setParentContainer(BasePageContainer* container) { m_container = container; };
     virtual void retranslate() {}
+    /** Galaxy: shows the current settings again (a page that stays built between openings of its window). */
+    virtual void reloadSettings() {}
 
    public:
     int stackIndex = -1;

@@ -171,8 +171,10 @@ void CheckComboBox::setItemCheckState(int index, Qt::CheckState state)
 
 QStringList CheckComboBox::checkedItems() const
 {
-    if (model())
-        return dynamic_cast<CheckComboModel*>(model())->getChecked();
+    // Galaxy: before setSourceModel() the model is the combo box's own (no check states).
+    if (auto* checks = dynamic_cast<CheckComboModel*>(model())) {
+        return checks->getChecked();
+    }
     return {};
 }
 

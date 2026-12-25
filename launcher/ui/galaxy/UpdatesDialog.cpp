@@ -50,10 +50,27 @@ UpdatesDialog::UpdatesDialog(QWidget* parent, const QString& profileName, const 
     resize(860, 560);
 
     auto* layout = new QVBoxLayout(this);
-    auto* intro = new QLabel(updates.size() == 1 ? tr("1 update available on Modrinth. Choose what to update:")
-                                                 : tr("%1 updates available on Modrinth. Choose what to update:").arg(updates.size()),
-                             this);
+    const auto upgradeCount = static_cast<int>(std::count_if(updates.begin(), updates.end(), [](const auto& update) { return update.upgrade; }));
+    const auto updateCount = static_cast<int>(updates.size()) - upgradeCount;
+    const QString updatesText = updateCount == 1 ? tr("1 update") : tr("%1 updates").arg(updateCount);
+    const QString upgradesText = upgradeCount == 1 ? tr("1 upgrade") : tr("%1 upgrades").arg(upgradeCount);
+    QString available;
+    if (upgradeCount == 0) {
+        available = tr("%1 available.").arg(updatesText);
+    } else if (updateCount == 0) {
+        available = tr("%1 available.").arg(upgradesText);
+    } else {
+        available = tr("%1 and %2 available.").arg(updatesText, upgradesText);
+    }
+    auto* intro = new QLabel(available + ' ' + tr("Choose what to update:"), this);
     layout->addWidget(intro);
+    if (upgradeCount > 0) {
+        auto* note = new QLabel(tr("Upgrades (in green) replace files left over from an older Minecraft version with their version for this "
+                                   "profile's."),
+                                this);
+        note->setWordWrap(true);
+        layout->addWidget(note);
+    }
 
     const auto lockedCount = std::count_if(updates.begin(), updates.end(), [](const auto& update) { return update.locked; });
     if (lockedCount > 0) {
@@ -93,6 +110,11 @@ UpdatesDialog::UpdatesDialog(QWidget* parent, const QString& profileName, const 
         item->setText(TypeColumn, CelestialBody::kindName(SystemContent::kindFor(update.model)));
         item->setText(InstalledColumn, update.oldVersion);
         item->setText(NewColumn, update.newVersion);
+        if (update.upgrade) {
+            item->setForeground(NewColumn, QColor(63, 185, 80));
+            item->setToolTip(NewColumn, tr("Upgrade: the installed file was made for Minecraft %1").arg(update.oldMinecraft.join(", ")));
+            item->setToolTip(InstalledColumn, item->toolTip(NewColumn));
+        }
         item->setCheckState(NameColumn, Qt::Checked);
         item->setData(NameColumn, IndexRole, i);
     }

@@ -62,6 +62,7 @@ class JavaPage : public QWidget, public BasePage {
     void retranslate() override;
 
     bool apply() override;
+    void reloadSettings() override;
 
    private slots:
     void on_downloadJavaButton_clicked();

@@ -55,7 +55,8 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
     if (parent) {
         setWindowFlags(Qt::Widget);  // Galaxy: a page inside the main window
     }
-    setAttribute(Qt::WA_DeleteOnClose);
+    // Galaxy: inside the main window it is kept after closing (MainWindow decides), so it opens again instantly.
+    setAttribute(Qt::WA_DeleteOnClose, parent == nullptr);
 
     auto icon = APPLICATION->icons()->getIcon(m_instance->iconKey());
     QString windowTitle = tr("Console window for ") + m_instance->name();
@@ -206,7 +207,7 @@ void InstanceWindow::runningStateChanged(bool running)
 {
     updateButtons();
     m_container->refreshContainer();
-    if (running) {
+    if (running && !m_container->isClosed()) {  // Galaxy: not while kept, closed
         selectPage("log");
     } else if (m_restartQueued) {
         m_restartQueued = false;
@@ -270,6 +271,12 @@ void InstanceWindow::refreshContainer()
 BasePage* InstanceWindow::selectedPage() const
 {
     return m_container->selectedPage();
+}
+
+void InstanceWindow::reopen()
+{
+    m_container->reopen();
+    updateButtons();
 }
 
 bool InstanceWindow::requestClose()

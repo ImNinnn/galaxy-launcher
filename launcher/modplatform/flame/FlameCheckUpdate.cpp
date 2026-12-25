@@ -80,7 +80,9 @@ void FlameCheckUpdate::getLatestVersionCallback(Resource* resource, QByteArray* 
     }
 
     auto latestVer =
-        FlameAPI::getLatestVersion(pack->versions, m_loadersList, resource->metadata()->loaders, !m_loadersList.isEmpty(), m_releaseTypes);
+        FlameAPI::getLatestVersion(pack->versions, m_loadersList,
+                                   m_strictLoaders ? ModPlatform::ModLoaderTypes{} : resource->metadata()->loaders,  // Galaxy
+                                   !m_loadersList.isEmpty(), m_releaseTypes);
 
     setStatus(tr("Parsing the API response from CurseForge for '%1'...").arg(resource->name()));
 

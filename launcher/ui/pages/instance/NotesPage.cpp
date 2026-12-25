@@ -48,6 +48,11 @@ NotesPage::~NotesPage()
     delete ui;
 }
 
+void NotesPage::reloadSettings()
+{
+    ui->noteEditor->setText(m_inst->notes());
+}
+
 bool NotesPage::apply()
 {
     m_inst->setNotes(ui->noteEditor->toPlainText());

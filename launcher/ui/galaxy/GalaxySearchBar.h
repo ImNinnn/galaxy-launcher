@@ -42,8 +42,11 @@ class GalaxySearchBar : public QWidget {
     void setMatchCount(int matches);
     /** Adapts the placeholder to what is shown: all profiles, or one profile's content. */
     void setScope(bool insideSystem);
-    /** Shows the red updates button next to the search field when count > 0. */
-    void setUpdateCount(int count);
+    /**
+     * Shows the updates button when there is anything to update: "X updates" in red, "X upgrades" in green (files left
+     * over from an older Minecraft with a version for the profile's), or "X updates & X upgrades".
+     */
+    void setUpdateCount(int updates, int upgrades = 0);
 
    protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -64,6 +67,7 @@ class GalaxySearchBar : public QWidget {
     QToolButton* m_viewToggle = nullptr;
     QToolButton* m_updates = nullptr;
     int m_updateCount = 0;
+    int m_upgradeCount = 0;
     bool m_list = false;
     bool m_compact = false;
     bool m_insideSystem = false;

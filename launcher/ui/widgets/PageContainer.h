@@ -69,6 +69,10 @@ class PageContainer : public QWidget, public BasePageContainer {
      * @return true if everything can be saved, false if there is something that requires attention
      */
     bool prepareToClose();
+    /** Galaxy: shows the container again after prepareToClose(), with every page showing the current settings. */
+    void reopen();
+    /** Galaxy: between prepareToClose() and reopen() (a kept window that is hidden). */
+    bool isClosed() const { return m_closed; }
     bool saveAll();
 
     /* request close - used by individual pages */
@@ -118,4 +122,5 @@ class PageContainer : public QWidget, public BasePageContainer {
     QListView* m_pageList;
     QLabel* m_header;
     QGridLayout* m_layout;
+    bool m_closed = false;
 };

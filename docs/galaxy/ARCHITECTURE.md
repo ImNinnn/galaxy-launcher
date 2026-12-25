@@ -35,7 +35,7 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
 | `ModCategories` | What each mod is for (library, optimization, content, quality of life), from its Modrinth categories, for the planet colors (`CelestialPainter::styleForMod`). Files are found by Prism's project ID or by SHA-1 (`ModrinthAPI::currentVersions`, then `getProjects`), in batches of up to 100, and saved to `cache/galaxy-mod-kinds.json` keyed by file name and size; unknown files are asked about again after two weeks, failures back off from 10 minutes to 6 hours. |
 | `ProfileOrganizer` | The user's profile order (dragged in the sidebar), the order of the sidebar's top level (`GalaxySidebarOrder`: profiles outside categories and categories, freely mixed) and categories created before any profile is in them, stored as Galaxy settings (`GalaxyProfileOrder`, `GalaxyEmptyCategories`, JSON arrays); the *New category* dialog. The sidebar and the galaxy sort profiles with `sort()`. |
 | `Notifications`, `NotificationArea` | Notifications: a list with progress, actions and timeouts (`track()` follows a task, `waitFor()` replaces a progress window), shown as cards at the top right of the main column that slide in and out (`QPropertyAnimation`; the area is masked to its cards). Ones marked `system` also go to the desktop while the launcher is not active: the notification portal in the Flatpak, `org.freedesktop.Notifications` on other Linux systems, a temporary tray icon elsewhere; never from the developer tour. |
-| `UpdateChecker` | Background Modrinth update checks (Prism's `ModrinthCheckUpdate`) when a profile is opened, once its folders have loaded; includes files with locked updates (modpack content). Marks content in the galaxy and, through a hook in `ResourceFolderModel::ProxyModel`, in Prism's list pages. Keeps each update's ready download task (`updatesFor()`), valid while the file is unchanged. |
+| `UpdateChecker` | Background Modrinth update checks (Prism's `ModrinthCheckUpdate`) when a profile is opened, once its folders have loaded; includes files with locked updates (modpack content). Marks content in the galaxy and, through a hook in `ResourceFolderModel::ProxyModel`, in Prism's list pages. Keeps each update's ready download task (`updatesFor()`), valid while the file is unchanged. An update is an *upgrade* (`isUpgrade()`, `PendingUpdate::upgrade`) when the installed file's metadata lists Minecraft versions without the profile's: a leftover from an older Minecraft, replaced by its version for this one. Upgrades are green where updates are red (planet outline and badge, list rows, the updates dialog's new version), and the bottom bar's button reads "X updates & X upgrades" in both colors with a red-to-green icon (`UpdatesButton` in `GalaxySearchBar.cpp`). When that list is missing (modpack imports), the installed file's Minecraft versions come from Modrinth by its hash (`findUpgrades()`). After a check, files without metadata (installed by hand) are identified once each on Modrinth, then CurseForge (`identify()`, Prism's `EnsureMetadataTask`, which writes their metadata), and the profile is checked again. `EnsureMetadataTask` does not hash by itself: its `getHashingTask()` must run first (otherwise it sends an empty list, which Modrinth refuses with a 400). Tour: "Upgrade marking test" on `upgrade-test` (one file of each kind). |
 | `LauncherUpdate` | Startup check of the GitHub releases (`BuildConfig.GALAXY_RELEASES_REPO`, previews included) against `BuildConfig.GALAXY_VERSION`; the main window shows a red arrow and `show()` explains the update. Galaxy Launcher's version is separate from the Prism Launcher version it is built on. |
 | `UpdatesDialog` | Every update of a profile with changelogs; `ProjectActions::updateAll()` runs the chosen download tasks together and re-disables files that were disabled. |
 | `DiscordPresence` | Discord Rich Presence over Discord's local IPC socket (handshake, `SET_ACTIVITY`, reconnects). While the playing profile has a Rich Presence mod (`isRichPresenceModFile()`, by file name), it clears its activity so the mod's shows. While a running profile has Orbit (`isOrbitModFile()`), it closes its Discord connection entirely, so Orbit's status shows, and connects again when that game stops. |
@@ -109,6 +109,20 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
   the session's play time, crashed or failed with *Show log*) instead of opening the log window.
 * `ProgressDialog::execWithTask()`: once the main window shows notifications, it calls `Notifications::waitFor()`
   instead of opening (same blocking call and result), so every progress window becomes a notification.
+* Changing a profile's Minecraft version or loader (`VersionUpgrade.h`; profile menu › *Change Minecraft Version…*,
+  `MainWindow::showVersionUpgrade()`). The window picks a target (release, loader, loader version as in New profile)
+  and runs `VersionUpgrade::Check`: every folder is read again, files without metadata are identified on Modrinth then
+  CurseForge (`EnsureMetadataTask`), and Prism's update checks run against the target with
+  `CheckUpdateTask::setStrictLoaders()` (otherwise a mod is also checked for the loaders its installed file supports,
+  so a Fabric mod would "update" to Fabric when moving to NeoForge). Each file ends up Update, Compatible, Unavailable
+  or Unknown. `modLoaders()` lists what a loader runs (Quilt: Fabric mods too; NeoForge 1.20.1: Forge mods too).
+  `UpgradeTask` (a notification) then copies the profile by default (`InstanceCopyTask`, worlds included), removes
+  the old loader, sets the new one and Minecraft (as Prism's version page: important, Java auto-switch), unlinks the
+  modpack (`ManagedPack`), checks again on the copy (its download tasks must write into its folders), installs the
+  updates (disabled files stay disabled), disables mods with no version or unknown (the base
+  `ResourceFolderModel::setResourceEnabled()`: the mod list's override asks about dependents in a dialog), then adds
+  missing dependencies (`GetModDependenciesTask`). Packs and shaders are updated when the target has a version, never
+  disabled. `GALAXY_DEV_UPGRADE_TEST=<profile>:<loader>:<version>` runs it in the tour.
 * Settings, profile windows, New profile, Discover and mod details are windows inside the main window
   (`GalaxyModal`, like Modrinth's): the window below the top bar is dimmed behind a rounded card with a title, a close
   button and a sectioned navigation (`GalaxyNav`); Escape, the close button or a click outside close it.
@@ -116,6 +130,22 @@ All new code lives in `launcher/ui/galaxy/` unless noted.
   actions as buttons; pixel art with Orbit); `markUntitledGroups()` lets untitled group boxes (Prism's plain frames)
   drop the room for a heading. `GalaxyPages::attach()` replaces a `PageContainer`'s page list with the navigation
   (`PageContainer::hideHeader()`).
+  The galaxy's bottom bar (search, Add content, List view) stays under these windows, so the galaxy keeps its size.
+  * Kept windows: building Settings (~200 ms) or Discover (~120 ms) froze the window on every opening. Both are now
+    built once and hidden on close (`GalaxyModal::conceal()`), costing ~16 MB for Settings. Settings is built 2.5 s
+    after startup (`MainWindow::prepareSettingsPanel()`); each opening calls `PageContainer::reopen()`, which reloads
+    every page's settings (`BasePage::reloadSettings()`), so closing never writes back values that changed elsewhere.
+    A kept Discover keeps its search for the same profile and category, and starts over after a discarded selection.
+    Hidden kept windows are deleted before a theme is applied (`GalaxyLook::Notifier::aboutToChangeTheme`; Qt restyles
+    hidden widgets too, ~3.5 s) and Settings also after a change of language or icons (`settingsLookKey()`); they are
+    built again on their next opening.
+    The profile window closed last (~300 ms to build, ~5 MB) is kept in its modal, hidden
+    (`MainWindow::m_keptProfile`); `Application::showInstanceWindow()` reuses it for the same profile
+    (`takeKeptProfileWindow()`, `InstanceWindow::reopen()`). To Prism it is closed (`isClosing` cleared
+    `extras.window`), so launches behave as before. While kept, its pages are closed (`PageContainer::isClosed()`): the
+    instance settings page does not save when global Settings opens, and a starting game does not switch it to the
+    log. It is deleted when another profile window closes, its profile is removed, or a theme is applied.
+    With `GALAXY_DEV_SNAPSHOTS`, each window logs its time to the first frame and the memory in use.
   * Settings (`MainWindow::showSettingsPanel()`): applied when closed. Its Accounts entry shows `AccountsWindow`
     (accounts with their heads, add Microsoft or offline, default/refresh/remove, Prism's `SkinManageDialog` embedded,
     its buttons in two rows) instead of Prism's list; the accounts menu's *Manage accounts* opens it (*Manage skins*

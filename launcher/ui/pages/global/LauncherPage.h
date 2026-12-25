@@ -61,6 +61,7 @@ class LauncherPage : public QWidget, public BasePage {
     QString id() const override { return "launcher-settings"; }
     QString helpPage() const override { return "Launcher-settings"; }
     bool apply() override;
+    void reloadSettings() override { loadSettings(); }
     void retranslate() override;
 
    private:

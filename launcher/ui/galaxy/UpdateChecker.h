@@ -51,6 +51,12 @@ class UpdateChecker : public QObject {
     /** The newer version for this installed file, or an empty string. */
     QString latestVersionFor(const QFileInfo& file) const;
     QString latestVersionFor(const Resource& resource) const;
+    /**
+     * Whether the newer version is an upgrade: the installed file was made for other Minecraft versions (a leftover
+     * from an older one) and the newer version is for the profile's. Upgrades show in green, updates in red.
+     */
+    bool isUpgrade(const QFileInfo& file) const;
+    bool isUpgrade(const Resource& resource) const;
 
     /** One available update, ready to install. */
     struct PendingUpdate {
@@ -62,6 +68,8 @@ class UpdateChecker : public QObject {
         QString changelog;  ///< Markdown, from Modrinth.
         bool locked = false;  ///< Came with a modpack; installing the update unlocks it.
         bool enabled = true;  ///< Disabled files stay disabled after the update.
+        bool upgrade = false;  ///< The installed file is for other Minecraft versions (see isUpgrade()).
+        QStringList oldMinecraft;  ///< The Minecraft versions the installed file was made for, for upgrades.
         shared_qobject_ptr<ResourceDownloadTask> download;  ///< Replaces the old file; runs once.
     };
 
@@ -77,8 +85,17 @@ class UpdateChecker : public QObject {
    private:
     UpdateChecker();
     static QString keyFor(const QFileInfo& file);
+    /**
+     * Files installed by hand have no metadata, so nothing to check them with: asks Modrinth (then CurseForge) which
+     * project each one is, once per file, after a check. When any are looked up, the profile is checked again.
+     */
+    void identify(MinecraftInstance* instance, const QList<QPointer<ResourceFolderModel>>& models);
+    /** For updates whose metadata does not say which Minecraft versions the installed file is for: asks Modrinth. */
+    void findUpgrades(const QString& instanceId, const QString& gameVersion);
 
     QHash<QString, QString> m_latest;     ///< file key -> newer version
+    QSet<QString> m_upgrades;             ///< file keys whose newer version is an upgrade
+    QSet<QString> m_identifyTried;        ///< file keys already looked up (identify())
     QHash<QString, QList<std::pair<QString, PendingUpdate>>> m_pending;  ///< instance id -> (file key, update)
     QHash<QString, QDateTime> m_checked;  ///< instance id -> last check
     QHash<QString, std::shared_ptr<void>> m_running;  ///< instance id -> the running check (kept alive)

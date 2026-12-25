@@ -82,6 +82,11 @@ void JavaPage::retranslate()
     ui->retranslateUi(this);
 }
 
+void JavaPage::reloadSettings()
+{
+    ui->javaSettings->loadSettings();
+}
+
 bool JavaPage::apply()
 {
     ui->javaSettings->saveSettings();

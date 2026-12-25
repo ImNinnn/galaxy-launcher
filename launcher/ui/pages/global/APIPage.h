@@ -57,6 +57,7 @@ class APIPage : public QWidget, public BasePage {
     QString id() const override { return "apis"; }
     QString helpPage() const override { return "APIs"; }
     virtual bool apply() override;
+    void reloadSettings() override { loadSettings(); }
     void retranslate() override;
 
    private:

@@ -38,6 +38,7 @@
 #include <QWidget>
 #include "BaseInstance.h"
 #include "ui/pages/BasePage.h"
+#include "ui/widgets/PageContainer.h"
 #include "ui/widgets/MinecraftSettingsWidget.h"
 
 class InstanceSettingsPage : public MinecraftSettingsWidget, public BasePage {
@@ -46,7 +47,18 @@ class InstanceSettingsPage : public MinecraftSettingsWidget, public BasePage {
    public:
     explicit InstanceSettingsPage(MinecraftInstance* instance, QWidget* parent = nullptr) : MinecraftSettingsWidget(instance, parent)
     {
-        connect(APPLICATION, &Application::globalSettingsAboutToOpen, this, &InstanceSettingsPage::apply);
+        connect(APPLICATION, &Application::globalSettingsAboutToOpen, this, [this] {
+            // Galaxy: a kept profile window that is closed (hidden) has nothing to save; its values may be outdated.
+            for (auto* widget = parentWidget(); widget; widget = widget->parentWidget()) {
+                if (auto* container = qobject_cast<PageContainer*>(widget)) {
+                    if (container->isClosed()) {
+                        return;
+                    }
+                    break;
+                }
+            }
+            apply();
+        });
         connect(APPLICATION, &Application::globalSettingsApplied, this, &InstanceSettingsPage::loadSettings);
     }
     ~InstanceSettingsPage() override {}
@@ -59,5 +71,6 @@ class InstanceSettingsPage : public MinecraftSettingsWidget, public BasePage {
         saveSettings();
         return true;
     }
+    void reloadSettings() override { loadSettings(); }
     QString helpPage() const override { return "Instance-settings"; }
 };

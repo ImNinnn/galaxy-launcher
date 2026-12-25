@@ -1830,13 +1830,19 @@ InstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, con
     } else {
         // Galaxy: profile windows open inside the main window (as windows only while a dialog is open over it).
         QWidget* host = m_mainWindow && !QApplication::activeModalWidget() ? m_mainWindow->instanceHost() : nullptr;
-        window = new InstanceWindow(instance, host);
-        if (host) {
+        // The window closed last is kept by the main window: reused, it opens without being built again.
+        auto* kept = host ? m_mainWindow->takeKeptProfileWindow(id) : nullptr;
+        window = kept ? kept : new InstanceWindow(instance, host);
+        if (kept) {
+            // Already connected to on_windowClose and marked as part of the main window.
+        } else if (host) {
             window->setProperty("galaxyEmbedded", true);  // part of the main window: not counted as a window of its own
         } else {
             m_openWindows++;
         }
-        connect(window, &InstanceWindow::isClosing, this, &Application::on_windowClose);
+        if (!kept) {
+            connect(window, &InstanceWindow::isClosing, this, &Application::on_windowClose);
+        }
     }
 
     if (!page.isEmpty()) {

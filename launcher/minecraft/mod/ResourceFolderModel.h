@@ -189,6 +189,8 @@ class ResourceFolderModel : public QAbstractListModel {
 
     /** Galaxy Launcher: returns the newer version available for a resource, or an empty string (set by UpdateChecker). */
     static std::function<QString(const Resource&)> s_updateLookup;
+    /** Galaxy Launcher: whether that newer version is an upgrade (made for the profile's newer Minecraft), shown in green. */
+    static std::function<bool(const Resource&)> s_upgradeLookup;
 
     class ProxyModel : public QSortFilterProxyModel {
        public:

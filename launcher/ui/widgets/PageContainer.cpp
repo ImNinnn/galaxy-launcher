@@ -270,7 +270,19 @@ bool PageContainer::prepareToClose()
     if (m_currentPage) {
         m_currentPage->closed();
     }
+    m_closed = true;
     return true;
+}
+
+void PageContainer::reopen()
+{
+    m_closed = false;
+    for (auto* page : m_model->pages()) {
+        page->reloadSettings();
+    }
+    if (m_currentPage) {
+        m_currentPage->opened();  // prepareToClose() closed it
+    }
 }
 
 bool PageContainer::saveAll()

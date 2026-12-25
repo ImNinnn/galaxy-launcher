@@ -106,6 +106,20 @@ class AllVersionProxyModel : public QSortFilterProxyModel {
     }
 };
 
+/**
+ * Galaxy: one load of the Minecraft versions for every filter, kept until it is done. Each filter started its own and
+ * kept none: the loads were deleted as soon as the event loop came round (deleteLater), their downloads dropped, and
+ * the version lists stayed empty whenever the versions were not already loaded (an empty or cleared meta cache).
+ */
+Task::Ptr sharedVersionLoad(const Meta::VersionList::Ptr& list)
+{
+    static Task::Ptr running;
+    if (!running || !running->isRunning()) {
+        running = list->getLoadTask();
+    }
+    return running;
+}
+
 }  // namespace
 ModFilterWidget* ModFilterWidget::create(MinecraftInstance* instance, bool extended)
 {
@@ -214,13 +228,18 @@ void ModFilterWidget::loadVersionList()
 {
     m_versionList = APPLICATION->metadataIndex()->get("net.minecraft");
     if (!m_versionList->isLoaded()) {
-        auto task = m_versionList->getLoadTask();
+        auto task = sharedVersionLoad(m_versionList);
 
         connect(task.get(), &Task::failed, this, [this] {
             m_ui->versions->setEnabled(false);
             m_ui->showAllVersions->setEnabled(false);
         });
-        connect(task.get(), &Task::finished, this, [this] { m_versionsProxy->setSourceModel(m_versionList.get()); });
+        connect(task.get(), &Task::finished, this, [this] {
+            m_versionsProxy->setSourceModel(m_versionList.get());
+            // Galaxy: the lists were empty when the profile's version was chosen in them (Discover opened before the
+            // Minecraft versions had loaded): the filter had it, the lists showed "All Versions".
+            showInstanceVersion(true);
+        });
 
         if (!task->isRunning()) {
             task->start();
@@ -258,10 +277,30 @@ void ModFilterWidget::prepareBasicFilter()
         m_filter->loaders = loaders;
         auto def = m_instance->getPackProfile()->getComponentVersion("net.minecraft");
         m_filter->versions.emplace_back(def);
-        m_ui->versions->setCheckedItems({ def });
-        m_ui->version->setCurrentIndex(m_ui->version->findText(def));
+        showInstanceVersion();
     } else {
         m_ui->hideInstalled->hide();
+    }
+}
+
+void ModFilterWidget::showInstanceVersion(bool listsJustLoaded)
+{
+    if (!m_instance) {
+        return;
+    }
+    const auto def = m_instance->getPackProfile()->getComponentVersion("net.minecraft");
+    // Nothing could be chosen in empty lists, but filling the single-choice one selected its first row ("All
+    // Versions"), which cleared the filter: back to the profile's version then. Otherwise only while the filter is
+    // still the profile's own version.
+    if (!listsJustLoaded && (m_filter->versions.size() != 1 || m_filter->versions.front() != Version(def))) {
+        return;
+    }
+    if (m_ui->versions->checkedItems() != QStringList{ def }) {
+        m_ui->versions->setCheckedItems({ def });
+        m_ui->versions->update();
+    }
+    if (const int index = m_ui->version->findText(def); index >= 0) {
+        m_ui->version->setCurrentIndex(index);
     }
 }
 

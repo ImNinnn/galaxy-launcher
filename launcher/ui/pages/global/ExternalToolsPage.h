@@ -64,6 +64,7 @@ class ExternalToolsPage : public QWidget, public BasePage {
     QString id() const override { return "external-tools"; }
     QString helpPage() const override { return "Tools"; }
     bool apply() override;
+    void reloadSettings() override { loadSettings(); }
     void retranslate() override;
 
    private:

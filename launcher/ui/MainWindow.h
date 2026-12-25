@@ -72,6 +72,9 @@ class MainWindow;
 }
 class PageContainer;
 class InstanceWindow;
+namespace VersionUpgrade {
+struct Target;
+}
 class GalaxyModal;
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -93,6 +96,8 @@ class MainWindow : public QMainWindow {
     // Galaxy: launcher settings and profile windows are pages of the main window (Discover splits the view).
     /** Shows the settings as a page of the main window; false when it cannot (a dialog is open over it). */
     bool showSettingsPanel(const QString& page);
+    /** The kept profile window of @p instanceId, reopened (Application::showInstanceWindow() shows it), or nullptr. */
+    InstanceWindow* takeKeptProfileWindow(const QString& instanceId);
     /** Where profile windows go when they open inside the main window. */
     QWidget* instanceHost();
     /** Shows a profile window that is a page of the main window. */
@@ -274,6 +279,16 @@ class MainWindow : public QMainWindow {
     bool handleFramelessResize(QObject* obj, QEvent* ev);
     /** Applies and closes the settings page; false if a page refused (unsaved input it could not apply). */
     bool closeSettingsPanel();
+    /** Builds the settings window (hidden), kept from then on in m_keptSettings. */
+    GalaxyModal* buildSettingsPanel(const QString& page);
+    /** Builds the settings window ahead of its first opening. */
+    void prepareSettingsPanel();
+    static QString settingsLookKey();
+    /** The window that moves a profile to another Minecraft version or loader (VersionUpgradeWindow). */
+    void showVersionUpgrade(MinecraftInstance* instance);
+    void runVersionUpgrade(MinecraftInstance* instance, VersionUpgrade::Target target, const QString& copyName);
+    /** Deletes the kept profile window (closed last, hidden in its modal). */
+    void dropKeptProfileWindow();
     /** Leaves the settings page or the shown profile window, back to the galaxy or the list. */
     bool leavePanels();
     /** True while the settings page or a profile window covers the galaxy or the list. */
@@ -314,10 +329,16 @@ class MainWindow : public QMainWindow {
     QSplitter* m_discoverSplit = nullptr;       ///< The views, and Discover beside them when it is open.
     QWidget* m_settingsPanel = nullptr;         ///< The settings page while it is open.
     PageContainer* m_settingsContainer = nullptr;
+    QPointer<GalaxyModal> m_keptSettings;             ///< The settings window, open or kept hidden for the next opening.
+    QPointer<PageContainer> m_keptSettingsContainer;
+    QString m_keptSettingsLook;                       ///< settingsLookKey() it was built for.
     QStackedWidget* m_instancePanels = nullptr;  ///< Hidden parent of profile windows until their modal shows them.
     GalaxyModal* m_instanceModal = nullptr;  ///< The modal showing a profile window, while one is open.
+    QPointer<InstanceWindow> m_keptProfile;     ///< The last closed profile window, kept hidden in m_keptProfileModal.
+    QPointer<GalaxyModal> m_keptProfileModal;
+    QPointer<Task> m_upgradeTask;  ///< The last version upgrade started (developer tooling follows it).
     QPointer<InstanceWindow> m_instanceShown;      ///< The profile window in m_instanceModal.
-    QPointer<class AccountsWindow> m_settingsAccounts;  ///< Settings › Accounts, while settings are open.
+    QPointer<class AccountsWindow> m_settingsAccounts;  ///< Settings › Accounts (kept with the settings window).
     QPointer<GalaxyModal> m_otherModal;             ///< Accounts or New profile, while one is open.
     /** The profile window shown over the main window, if any. */
     InstanceWindow* shownInstanceWindow() const;

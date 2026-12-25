@@ -34,7 +34,10 @@
 #include "minecraft/mod/ResourcePackFolderModel.h"
 #include "minecraft/mod/ShaderPackFolderModel.h"
 #include "ResourceDownloadTask.h"
+#include "Json.h"
+#include "modplatform/EnsureMetadataTask.h"
 #include "modplatform/flame/FlameCheckUpdate.h"
+#include "modplatform/modrinth/ModrinthAPI.h"
 #include "modplatform/gravity/GravityAPI.h"
 #include "modplatform/modrinth/ModrinthCheckUpdate.h"
 #include "settings/SettingsObject.h"
@@ -63,6 +66,7 @@ UpdateChecker::UpdateChecker()
 {
     // Prism's list pages ask this hook to color resources with updates (see ResourceFolderModel::ProxyModel).
     ResourceFolderModel::s_updateLookup = [](const Resource& resource) { return UpdateChecker::instance()->latestVersionFor(resource); };
+    ResourceFolderModel::s_upgradeLookup = [](const Resource& resource) { return UpdateChecker::instance()->isUpgrade(resource); };
 }
 
 QString UpdateChecker::keyFor(const QFileInfo& file)
@@ -79,6 +83,16 @@ QString UpdateChecker::latestVersionFor(const QFileInfo& file) const
 QString UpdateChecker::latestVersionFor(const Resource& resource) const
 {
     return latestVersionFor(resource.fileinfo());
+}
+
+bool UpdateChecker::isUpgrade(const QFileInfo& file) const
+{
+    return m_upgrades.contains(keyFor(file));
+}
+
+bool UpdateChecker::isUpgrade(const Resource& resource) const
+{
+    return isUpgrade(resource.fileinfo());
 }
 
 QList<UpdateChecker::PendingUpdate> UpdateChecker::updatesFor(const QString& instanceId) const
@@ -145,6 +159,13 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
         }
     }
 
+    QList<QPointer<ResourceFolderModel>> models;
+    for (const auto& source : sources) {
+        if (source.model) {
+            models.append(source.model);
+        }
+    }
+
     auto jobs = std::make_shared<QList<std::shared_ptr<Job>>>();
     auto sequence = makeShared<SequentialTask>(tr("Checking for updates"));
     // Modrinth, Gravity Studios, and CurseForge when it is available: each file is checked where it was installed from.
@@ -190,11 +211,13 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
     }
     if (jobs->isEmpty()) {
         m_checked[id] = QDateTime::currentDateTimeUtc();
+        identify(instance, models);
         return;
     }
 
     m_running.insert(id, std::make_shared<Task::Ptr>(sequence));
-    connect(sequence.get(), &Task::finished, this, [this, id, jobs] {
+    connect(sequence.get(), &Task::finished, this,
+            [this, id, jobs, gameVersion = minecraft->getVersion(), models, instance = QPointer<MinecraftInstance>(instance)] {
         // Release the finished task once its signal handlers have returned.
         QMetaObject::invokeMethod(this, [this, id] { m_running.remove(id); }, Qt::QueuedConnection);
         m_checked[id] = QDateTime::currentDateTimeUtc();
@@ -204,6 +227,7 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
             // Forget earlier results for these files, then record the new ones.
             for (auto* resource : job->resources) {
                 m_latest.remove(keyFor(resource->fileinfo()));
+                m_upgrades.remove(keyFor(resource->fileinfo()));
             }
             for (const auto& update : job->task->getUpdates()) {
                 for (auto* resource : job->resources) {
@@ -211,6 +235,12 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
                     if (meta && (meta->hash == update.oldHash || meta->name == update.name)) {
                         const auto key = keyFor(resource->fileinfo());
                         m_latest.insert(key, update.newVersion);
+                        // A file made for other Minecraft versions only (its metadata says which): the newer version
+                        // (found for the profile's) is an upgrade. Without that list, it counts as an update.
+                        const bool upgrade = !meta->mcVersions.isEmpty() && !meta->mcVersions.contains(gameVersion);
+                        if (upgrade) {
+                            m_upgrades.insert(key);
+                        }
                         // Without a version in the metadata, the version the file declares itself.
                         QString installed = meta->versionNumber;
                         if (const auto* mod = dynamic_cast<const Mod*>(resource); installed.isEmpty() && mod) {
@@ -218,7 +248,7 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
                         }
                         pending.append({ key, PendingUpdate{ job->model, resource->internalId(), update.name, installed, update.newVersion,
                                                              update.changelog, resource->lockUpdate(), resource->enabled(),
-                                                             update.download } });
+                                                             upgrade, upgrade ? meta->mcVersions : QStringList(), update.download } });
                         break;
                     }
                 }
@@ -230,6 +260,168 @@ void UpdateChecker::check(MinecraftInstance* instance, bool force)
             }
         }
         emit updatesChanged(id);
+        findUpgrades(id, gameVersion);
+        // Then the files installed by hand (once each): identified, they are checked like the rest.
+        QMetaObject::invokeMethod(this, [this, instance, models] { identify(instance, models); }, Qt::QueuedConnection);
     });
     sequence->start();
+}
+
+void UpdateChecker::identify(MinecraftInstance* instance, const QList<QPointer<ResourceFolderModel>>& models)
+{
+    if (!instance || m_running.contains(instance->id()) || APPLICATION->settings()->get("ModMetadataDisabled").toBool()) {
+        return;
+    }
+    struct Lookup {
+        QList<Resource::Ptr> keepAlive;
+        QList<std::pair<QPointer<ResourceFolderModel>, std::shared_ptr<QList<Resource*>>>> missing;  // per folder
+        QHash<ResourceFolderModel*, std::shared_ptr<QList<Resource*>>> notOnModrinth;
+    };
+    auto lookup = std::make_shared<Lookup>();
+    for (const auto& model : models) {
+        if (!model) {
+            continue;
+        }
+        auto list = std::make_shared<QList<Resource*>>();
+        for (auto* resource : model->allResources()) {
+            if (!resource || resource->metadata() || resource->type() == ResourceType::FOLDER) {
+                continue;
+            }
+            const auto key = keyFor(resource->fileinfo());
+            if (m_identifyTried.contains(key)) {
+                continue;
+            }
+            m_identifyTried.insert(key);
+            if (auto ptr = model->find(resource->internalId())) {
+                lookup->keepAlive.append(ptr);
+                list->append(ptr.get());
+            }
+        }
+        if (!list->isEmpty()) {
+            lookup->missing.append({ model, list });
+        }
+    }
+    if (lookup->missing.isEmpty()) {
+        return;
+    }
+
+    const QString id = instance->id();
+    const bool flame = APPLICATION->capabilities() & Application::SupportsFlame;
+    auto sequence = makeShared<SequentialTask>(tr("Identifying files"));
+    for (const auto& [model, list] : lookup->missing) {
+        auto task = makeShared<EnsureMetadataTask>(*list, model->indexDir(), ModPlatform::ResourceProvider::MODRINTH);
+        if (task->getHashingTask()) {
+            sequence->addTask(task->getHashingTask());  // the task sends the hashes this computes
+        }
+        if (flame) {
+            auto failed = std::make_shared<QList<Resource*>>();
+            lookup->notOnModrinth.insert(model.data(), failed);
+            connect(task.get(), &EnsureMetadataTask::metadataFailed, this, [failed](Resource* resource) { failed->append(resource); });
+        }
+        sequence->addTask(task);
+    }
+    auto holder = std::make_shared<std::vector<Task::Ptr>>();
+    holder->push_back(sequence);
+    m_running.insert(id, holder);
+    auto again = [this, id, instance = QPointer<MinecraftInstance>(instance)] {
+        QMetaObject::invokeMethod(
+            this,
+            [this, id, instance] {
+                m_running.remove(id);
+                check(instance, true);
+            },
+            Qt::QueuedConnection);
+    };
+    connect(sequence.get(), &Task::finished, this, [this, lookup, holder, again] {
+        // What Modrinth does not know, CurseForge may.
+        auto flameSequence = makeShared<SequentialTask>(tr("Identifying files on CurseForge"));
+        int queued = 0;
+        for (auto it = lookup->notOnModrinth.begin(); it != lookup->notOnModrinth.end(); ++it) {
+            if (it.key() && !it.value()->isEmpty()) {
+                auto task = makeShared<EnsureMetadataTask>(*it.value(), it.key()->indexDir(), ModPlatform::ResourceProvider::FLAME);
+                if (task->getHashingTask()) {
+                    flameSequence->addTask(task->getHashingTask());
+                }
+                flameSequence->addTask(task);
+                queued++;
+            }
+        }
+        if (queued == 0) {
+            again();
+            return;
+        }
+        holder->push_back(flameSequence);
+        connect(flameSequence.get(), &Task::finished, this, [lookup, again] { again(); });
+        flameSequence->start();
+    });
+    sequence->start();
+}
+
+void UpdateChecker::findUpgrades(const QString& instanceId, const QString& gameVersion)
+{
+    // Modpack imports often record no Minecraft versions for their files: Modrinth knows them from the file's hash.
+    QHash<QString, QStringList> keysByHash;  // sha512 -> file keys
+    for (const auto& [key, update] : m_pending.value(instanceId)) {
+        if (update.upgrade || !update.model) {
+            continue;
+        }
+        const auto resource = update.model->find(update.internalId);
+        const auto meta = resource ? resource->metadata() : nullptr;
+        if (meta && meta->mcVersions.isEmpty() && meta->provider == ModPlatform::ResourceProvider::MODRINTH && meta->hashFormat == "sha512" &&
+            !meta->hash.isEmpty()) {
+            keysByHash[meta->hash].append(key);
+        }
+    }
+    if (keysByHash.isEmpty()) {
+        return;
+    }
+    auto [task, response] = ModrinthAPI::currentVersions(keysByHash.keys(), "sha512");
+    auto keep = std::make_shared<Task::Ptr>(task);
+    connect(task.get(), &Task::finished, this, [this, keep, response, keysByHash, instanceId, gameVersion] {
+        QMetaObject::invokeMethod(this, [keep] { keep->reset(); }, Qt::QueuedConnection);
+        if (!(*keep)->wasSuccessful()) {
+            return;
+        }
+        auto doc = Json::requireDocument(*response, "UpdateChecker");
+        if (!doc) {
+            return;
+        }
+        const auto versions = doc.value().object();
+        QSet<QString> upgraded;  // file keys
+        QHash<QString, QStringList> madeFor;
+        for (auto it = keysByHash.begin(); it != keysByHash.end(); ++it) {
+            const auto version = versions.value(it.key()).toObject();
+            QStringList games;
+            for (const auto& game : version.value("game_versions").toArray()) {
+                games << game.toString();
+            }
+            if (!games.isEmpty() && !games.contains(gameVersion)) {
+                for (const auto& key : it.value()) {
+                    upgraded.insert(key);
+                    madeFor.insert(key, games);
+                }
+            }
+        }
+        if (upgraded.isEmpty()) {
+            return;
+        }
+        QSet<ResourceFolderModel*> models;
+        for (auto& [key, update] : m_pending[instanceId]) {
+            if (upgraded.contains(key)) {
+                update.upgrade = true;
+                update.oldMinecraft = madeFor.value(key);
+                m_upgrades.insert(key);
+                if (update.model) {
+                    models.insert(update.model.data());
+                }
+            }
+        }
+        for (auto* model : models) {
+            if (model->rowCount() > 0) {
+                emit model->dataChanged(model->index(0, 0), model->index(model->rowCount() - 1, model->columnCount() - 1));
+            }
+        }
+        emit updatesChanged(instanceId);
+    });
+    task->start();
 }

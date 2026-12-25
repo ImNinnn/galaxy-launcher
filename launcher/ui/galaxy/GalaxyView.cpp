@@ -3026,7 +3026,9 @@ void GalaxyView::paintSystemLayer(QPainter& p, qreal alpha, QPointF origin, qrea
         // Orbit: crisp pixel outlines; white when hovered, so it never reads as the red of an update.
         const bool orbitLook = GalaxyLook::orbit();
         p.setRenderHint(QPainter::Antialiasing, !orbitLook);
-        const QColor updateColor = orbitLook ? GalaxyLook::Orbit::Red : QColor(248, 81, 73);
+        // Red for an update, green for an upgrade (a leftover from an older Minecraft with a version for this one).
+        const QColor updateColor = body.upgradeAvailable ? (orbitLook ? GalaxyLook::Orbit::Green : QColor(63, 185, 80))
+                                                         : (orbitLook ? GalaxyLook::Orbit::Red : QColor(248, 81, 73));
         if (orbitLook) {
             // Orbit: rings of square pixels on the planet's own grid.
             if (body.updateAvailable) {
@@ -3062,13 +3064,13 @@ void GalaxyView::paintSystemLayer(QPainter& p, qreal alpha, QPointF origin, qrea
             const QRect box(badge - QPoint(5, 5), QSize(11, 11));
             p.fillRect(box, GalaxyLook::Orbit::Edge);
             p.fillRect(box.adjusted(1, 1, -1, -1), body.updateAvailable ? updateColor : GalaxyLook::Orbit::Yellow);
-            const QColor mark = body.updateAvailable ? QColor(Qt::white) : GalaxyLook::Orbit::Edge;
+            const QColor mark = body.updateAvailable && !body.upgradeAvailable ? QColor(Qt::white) : GalaxyLook::Orbit::Edge;
             p.fillRect(QRect(badge.x(), badge.y() - 3, 1, 4), mark);
             p.fillRect(QRect(badge.x(), badge.y() + 2, 1, 1), mark);
         } else if ((body.updateAvailable || !body.issues.isEmpty()) && r >= 3) {
             const QPointF badge = pl.screen + QPointF(r * 0.75 + 2, -r * 0.75 - 2);
             p.setPen(Qt::NoPen);
-            p.setBrush(body.updateAvailable ? QColor(248, 81, 73) : QColor(251, 191, 36));
+            p.setBrush(body.updateAvailable ? updateColor : QColor(251, 191, 36));
             p.drawEllipse(badge, 5.5, 5.5);
             p.setPen(body.updateAvailable ? QColor(Qt::white) : QColor(30, 20, 0));
             QFont f = p.font();
@@ -3340,7 +3342,10 @@ void GalaxyView::paintTooltip(QPainter& p)
                     lines << tr("Needed by: %1").arg(neededBy.join(", "));
                 }
             }
-            if (body.updateAvailable) {
+            if (body.upgradeAvailable) {
+                lines << tr("⬆ Upgrade available: %1, made for this Minecraft version")
+                             .arg(body.latestVersion.isEmpty() ? tr("newer version") : body.latestVersion);
+            } else if (body.updateAvailable) {
                 lines << tr("⬆ Update available: %1").arg(body.latestVersion.isEmpty() ? tr("newer version") : body.latestVersion);
             }
             if (!body.enabled) {

@@ -174,6 +174,11 @@ Notifier* notifier()
     return instance;
 }
 
+void aboutToChangeTheme()
+{
+    emit notifier()->aboutToChangeTheme();
+}
+
 void setTheme(const QString& themeId)
 {
     const bool orbit = themeId == QLatin1String("orbit");

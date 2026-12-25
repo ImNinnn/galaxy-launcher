@@ -118,6 +118,8 @@ class ModFilterWidget : public QTabWidget {
 
     void loadVersionList();
     void prepareBasicFilter();
+    /** Galaxy: shows the profile's Minecraft version as chosen in the version lists (once they have it). */
+    void showInstanceVersion(bool listsJustLoaded = false);
 
    private slots:
     void onVersionFilterChanged(int);

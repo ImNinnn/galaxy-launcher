@@ -119,6 +119,22 @@ void DiscoverWindow::showFor(QWidget* parent, MinecraftInstance* instance, Categ
     // Over the main window like settings, unless a real dialog is open (then as a window, as before).
     auto* mainWindow = GalaxyModal::mainWindow();
     const bool embed = mainWindow && mainWindow->isVisible() && !QApplication::activeModalWidget();
+    if (s_window && !s_window->isVisible() && (s_window->m_embedded != embed || (s_modal && s_modal->lookOutdated()))) {
+        // The kept window is over the main window, but this time it has to be a window of its own (or the reverse),
+        // or it was kept through a change of look: a new one is quicker than restyling it.
+        s_modal = nullptr;
+        delete s_window.data();  // its modal goes with it
+    }
+    static const bool dropOnThemeChange = [] {
+        QObject::connect(GalaxyLook::notifier(), &GalaxyLook::Notifier::aboutToChangeTheme, qApp, [] {
+            if (s_window && s_window->m_embedded && !s_window->isVisible()) {
+                s_modal = nullptr;
+                delete s_window.data();  // a new theme restyles every widget, hidden ones too: a new window later is quicker
+            }
+        });
+        return true;
+    }();
+    Q_UNUSED(dropOnThemeChange)
     if (!s_window) {
         if (embed) {
             auto* modal = new GalaxyModal(mainWindow, tr("Discover"), GalaxyModal::mainWindowTopInset());
@@ -134,6 +150,9 @@ void DiscoverWindow::showFor(QWidget* parent, MinecraftInstance* instance, Categ
         } else {
             s_window = new DiscoverWindow(parent ? parent->window() : nullptr, false);
         }
+    } else if (s_modal && !s_modal->isVisible()) {
+        s_modal->setTopInset(GalaxyModal::mainWindowTopInset());
+        s_modal->open();
     } else if (s_modal) {
         s_modal->raise();
     }
@@ -148,7 +167,8 @@ void DiscoverWindow::showFor(QWidget* parent, MinecraftInstance* instance, Categ
 DiscoverWindow::DiscoverWindow(QWidget* parent, bool embedded) : QDialog(parent, embedded ? Qt::Widget : Qt::Window), m_embedded(embedded)
 {
     setObjectName("galaxyDiscoverWindow");
-    setAttribute(Qt::WA_DeleteOnClose);
+    // Over the main window it is kept (hidden) after closing, with its search, so it opens again instantly.
+    setAttribute(Qt::WA_DeleteOnClose, !embedded);
     setWindowTitle(tr("Discover"));
     setWindowIcon(QIcon::fromTheme("new"));
     setModal(false);
@@ -312,7 +332,7 @@ void DiscoverWindow::reloadProfiles()
 
 void DiscoverWindow::setTarget(MinecraftInstance* instance, Category category, const QString& search)
 {
-    const bool same = instance == m_instance && category == m_category && m_current;
+    const bool same = instance == m_instance && category == m_category && m_current && !m_stale;
     if (same && search.isEmpty()) {
         return;
     }
@@ -365,6 +385,7 @@ void DiscoverWindow::showPlaceholder(const QString& text, const QString& buttonT
 
 void DiscoverWindow::rebuild(const QString& search)
 {
+    m_stale = false;
     if (m_current) {
         m_current->hide();
         m_hostLayout->removeWidget(m_current);
@@ -554,6 +575,12 @@ void DiscoverWindow::closeEvent(QCloseEvent* event)
     if (!confirmDiscard()) {
         event->ignore();
         return;
+    }
+    if (m_dialog && !m_dialog->getTasks().isEmpty()) {
+        m_stale = true;  // the selection was discarded: the kept window starts over when it opens again
+    }
+    if (m_embedded && s_modal) {
+        s_modal->conceal();
     }
     if (!m_embedded) {
         APPLICATION->settings()->set(GalaxySettings::DiscoverGeometry, QString::fromUtf8(saveGeometry().toBase64()));

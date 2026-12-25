@@ -61,6 +61,7 @@ class AppearancePage : public AppearanceWidget, public BasePage {
         applySettings();
         return true;
     }
+    void reloadSettings() override { loadSettings(); }
 
     void retranslate() override { retranslateUi(); }
 };

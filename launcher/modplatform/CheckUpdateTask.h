@@ -56,6 +56,12 @@ class CheckUpdateTask : public Task {
         {}
     };
 
+    /**
+     * Galaxy: only the given loaders count. By default a mod is also checked for the loaders its installed file
+     * supports, which is right for updates but wrong when moving a profile to another loader.
+     */
+    void setStrictLoaders(bool strict) { m_strictLoaders = strict; }
+
     auto getUpdates() -> std::vector<Update>&& { return std::move(m_updates); }
     auto getDependencies() -> QList<std::shared_ptr<GetModDependenciesTask::PackDependency>>&& { return std::move(m_deps); }
 
@@ -74,4 +80,5 @@ class CheckUpdateTask : public Task {
     std::vector<Update> m_updates;
     QList<std::shared_ptr<GetModDependenciesTask::PackDependency>> m_deps;
     std::vector<ModPlatform::IndexedVersionType> m_releaseTypes;
+    bool m_strictLoaders = false;
 };
